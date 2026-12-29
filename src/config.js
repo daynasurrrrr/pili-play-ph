@@ -2,6 +2,7 @@
 export const config = {
   supabaseUrl: '',
   supabaseAnonKey: '',
+  turnstileSiteKey: '', // Public site key only; never the secret.
   messengerUrl: 'https://m.me/61596446412951',
   facebookUrl: 'https://www.facebook.com/profile.php?id=61596446412951',
 }

@@ -95,6 +95,7 @@ function go(page) {
 }
 
 function route() {
+  if (api.currentSession()) api.checkIdle()
   const hash = location.hash.replace(/^#\/?/, '')
   state.page = hash.startsWith('admin') ? 'admin' : hash === 'order' ? 'order' : 'home'
   state.error = ''
@@ -126,7 +127,7 @@ function header() {
 function footer() {
   return `<footer class="site-footer" id="contact">
     <div><a class="brand footer-brand" href="#/"><img class="brand-mark-image" src="./assets/mark.svg" alt=""><img class="wordmark" src="./assets/wordmark.webp" alt="Pili Play PH"></a><p>Thoughtful toys for curious little hands.</p></div>
-    <div><strong>Need a hand?</strong><a href="${esc(config.facebookUrl)}" target="_blank" rel="noreferrer">Message us on Facebook</a><a href="#/admin">Owner login</a></div>
+    <div><strong>Need a hand?</strong><a href="${esc(config.facebookUrl)}" target="_blank" rel="noreferrer">Message us on Facebook</a></div>
     <p class="footer-note">Please wait for our Messenger confirmation before paying. Your request does not reserve stock.</p>
   </footer>`
 }
@@ -230,6 +231,7 @@ function basketPage() {
       <fieldset><legend>Payment method</legend><label class="choice"><input type="radio" name="payment_method" value="cash" ${!draft.payment_method || draft.payment_method === 'cash' ? (deliverySelected ? '' : 'checked') : ''}> Cash <small>Same-day pickup only</small></label><label class="choice"><input type="radio" name="payment_method" value="maribank" ${draft.payment_method === 'maribank' || (deliverySelected && !draft.payment_method) ? 'checked' : ''}> MariBank</label><label class="choice"><input type="radio" name="payment_method" value="bank" ${draft.payment_method === 'bank' ? 'checked' : ''}> Bank transfer</label></fieldset>
       <label>Note <span class="muted">(optional)</span><textarea name="note" rows="2">${esc(draft.note || '')}</textarea></label>
       <p class="policy-note compact">Please double-check your choices. Wait for our confirmation before paying. Online payment is due within 30 minutes after we confirm your total. For cash pickup, pay by 8 PM today. No COD. Customer pays the courier fee.</p>
+      <div id="order-challenge"></div><p class="fine-print" id="challenge-status" role="status"></p>
       <button class="button full" type="submit" ${state.loading ? 'disabled' : ''}>${state.loading ? 'Sending request…' : 'Send order request'}</button>
       <p class="fine-print">Sending a request does not confirm an order or reserve stock. We’ll verify availability and send the confirmed total before payment.</p>
     </form></div>` : `<div class="empty-state"><h2>Your basket is empty.</h2><p>Pick a toy you love and it’ll be waiting here.</p><a class="button" href="#shop">Browse toys</a></div>`}
@@ -255,10 +257,20 @@ function loginPage() {
   return `<main class="login-screen"><a class="back-link" href="#/">← Customer shop</a><form class="login-card" id="login-form"><span class="brand-mark">P</span><p class="eyebrow">Private owner access</p><h1>Welcome back.</h1><p>Sign in with the admin account created in Supabase.</p><label>Email<input type="email" name="email" autocomplete="username" required></label><label>Password<input type="password" name="password" autocomplete="current-password" required></label>${state.error ? `<p class="error">${esc(state.error)}</p>` : ''}<button class="button full">Sign in</button><p class="fine-print">Access is protected by Supabase authentication and database policies. No admin password is stored in this website.</p></form></main>`
 }
 
+let adminLoad = 0
+function resetAdmin() {
+  adminLoad++
+  Object.assign(state, { admin: false, adminTab: 'dashboard', adminProducts: [], orders: [], expenses: [], adjustments: [], notice: '' })
+  document.querySelectorAll('.modal-backdrop').forEach(el => el.remove())
+}
+window.addEventListener('pili:session-ended', () => { resetAdmin(); render() })
 async function loadAdmin() {
   if (!api.isConfigured() || !api.currentSession()) return
+  const attempt = ++adminLoad
   try {
+    await api.verifyAdmin()
     const [products, orders, expenses, adjustments] = await Promise.all([api.adminProducts(), api.adminOrders(), api.expenses(), api.inventoryAdjustments()])
+    if (attempt !== adminLoad || !api.currentSession()) return
     state.adminProducts = products
     state.orders = orders
     state.expenses = expenses
@@ -266,11 +278,9 @@ async function loadAdmin() {
     state.admin = true
     state.error = ''
   } catch (error) {
+    if (attempt !== adminLoad) return
+    resetAdmin()
     state.error = error.message
-    if (/jwt|token|auth/i.test(error.message)) {
-      await api.signOut()
-      state.admin = false
-    }
   }
   render()
 }
@@ -393,6 +403,10 @@ function variantEditor(variant, inventory, index) {
     <button type="button" class="text-button danger-text" data-action="remove-variant">Remove option</button></div></fieldset>`
 }
 
+function safeHttps(value) {
+  try { const url = new URL(value); return url.protocol === 'https:' ? url.href : '' } catch { return '' }
+}
+
 function orderDetail(order) {
   const total = order.subtotal - order.discount + Number(order.delivery_fee || 0)
   const isRequest = order.status === 'request_submitted'
@@ -419,7 +433,7 @@ function orderDetail(order) {
   ].filter(Boolean).join('\n')
   return `<div class="modal-backdrop" data-action="close-modal"><section class="editor-modal order-modal" role="dialog" aria-modal="true" aria-labelledby="order-title">
     <header><div><p class="eyebrow">${esc(statusLabel(order.status))}</p><h2 id="order-title">${esc(order.order_code)}</h2></div><button class="icon-button" data-action="close-modal">×</button></header>
-    <div class="order-customer"><strong>${esc(order.customer_name)}</strong><a href="tel:${esc(order.phone)}">${esc(order.phone)}</a><p>${esc(order.fulfillment)} · ${esc(order.requested_date)} ${esc(order.requested_time)}</p>${order.delivery_address ? `<p>${esc(order.delivery_address)} ${esc(order.landmark)}</p>` : ''}${order.map_link ? `<a href="${esc(order.map_link)}" target="_blank" rel="noreferrer">Open map</a>` : ''}</div>
+    <div class="order-customer"><strong>${esc(order.customer_name)}</strong><a href="tel:${esc(order.phone)}">${esc(order.phone)}</a><p>${esc(order.fulfillment)} · ${esc(order.requested_date)} ${esc(order.requested_time)}</p>${order.delivery_address ? `<p>${esc(order.delivery_address)} ${esc(order.landmark)}</p>` : ''}${safeHttps(order.map_link) ? `<a href="${esc(safeHttps(order.map_link))}" target="_blank" rel="noopener noreferrer">Open map</a>` : ''}</div>
     <ul class="order-detail-lines">${order.lines.map((line) => `<li><span>${line.quantity} × ${esc(line.product_name)} · ${esc(line.variant_name)}</span><strong>${peso(line.quantity * line.unit_price)}</strong></li>`).join('')}</ul>
     <div class="seller-totals"><span>Subtotal <strong>${peso(order.subtotal)}</strong></span><span>Delivery fee <strong>${order.delivery_fee == null ? 'Pending quote' : peso(order.delivery_fee)}</strong></span><span>Discount <strong>${peso(order.discount)}</strong></span><span>Total due <strong>${peso(total)}</strong></span></div>
     ${isRequest ? `<form id="confirm-form" data-id="${esc(order.id)}" class="confirm-form"><label>Delivery fee (₱)${order.fulfillment === 'pickup' ? '<small>Pickup is ₱0.</small>' : ''}<input type="number" name="delivery_fee" min="0" step="1" ${order.fulfillment === 'pickup' ? 'value="0" readonly' : 'required'}></label><label>Discount (₱)<input type="number" name="discount" min="0" max="${order.subtotal}" value="0" required></label><button class="button full">Confirm & reserve stock</button></form>` : ''}
@@ -445,10 +459,38 @@ function modalError(message) {
   modal.insertAdjacentHTML('afterbegin', toast(message))
 }
 
+let challengeWidget, challengeToken = '', challengeScript
+let requestKey = null, requestFingerprint = ''
+function mountChallenge() {
+  const target = document.querySelector('#order-challenge')
+  if (!target || state.loading) return
+  const status = document.querySelector('#challenge-status')
+  if (!config.turnstileSiteKey) { status.textContent = 'Online orders are not configured yet. Please contact us on Messenger.'; return }
+  challengeScript ||= new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+    script.async = true
+    script.onload = resolve
+    script.onerror = reject
+    document.head.append(script)
+  }).catch(error => { challengeScript = null; throw error })
+  challengeScript.then(() => {
+    if (!target.isConnected) return
+    challengeWidget = window.turnstile.render(target, {
+      sitekey: config.turnstileSiteKey, action: 'order',
+      callback: token => { if (target.isConnected) { challengeToken = token; status.textContent = '' } },
+      'expired-callback': () => { challengeToken = ''; status.textContent = 'Please verify again.' },
+      'error-callback': () => { challengeToken = ''; status.textContent = 'Verification unavailable. Please try again.' },
+    })
+  }).catch(() => { if (target.isConnected) status.textContent = 'Verification unavailable. Refresh and try again.' })
+}
 function render() {
+  if (challengeWidget !== undefined) { window.turnstile?.remove(challengeWidget); challengeWidget = undefined }
+  challengeToken = ''
   if (state.page === 'home') app.innerHTML = homePage()
   else if (state.page === 'order') app.innerHTML = basketPage()
   else app.innerHTML = adminContent()
+  mountChallenge()
 }
 
 function showModal(html) {
@@ -659,11 +701,13 @@ document.addEventListener('submit', async (event) => {
     button.disabled = true
     try {
       await api.signIn(data.get('email'), data.get('password'))
-      state.admin = true
       await loadAdmin()
     } catch (error) { state.error = error.message; render() }
   } else if (form.id === 'order-form') {
+    if (state.loading) return
+    const token = challengeToken
     for (const [key, value] of data.entries()) if (typeof value === 'string') state.orderDraft[key] = value
+    if (!token) { document.querySelector('#challenge-status').textContent = 'Complete the verification before sending.'; return }
     state.loading = true; state.error = ''; render()
     try {
       const refreshed = await api.products()
@@ -687,7 +731,10 @@ document.addEventListener('submit', async (event) => {
         subtotal: basketTotal(),
         lines: lines.map((line) => ({ product_name: line.current.product.name, variant_name: line.current.name, unit_price: line.current.price, quantity: line.quantity })),
       }
-      const submitted = await api.submitOrder(order, lines.map((line) => ({ id: line.id, quantity: line.quantity })))
+      const fingerprint = JSON.stringify(order)
+      if (fingerprint !== requestFingerprint) { requestFingerprint = fingerprint; requestKey = crypto.randomUUID() }
+      const submitted = await api.submitOrder(order, lines.map((line) => ({ id: line.id, quantity: line.quantity })), token, requestKey)
+      requestKey = null; requestFingerprint = ''
       state.submitted = { ...order, order_code: submitted.order_code }
       state.orderDraft = {}
       state.cart = []; saveCart()
@@ -743,6 +790,13 @@ document.addEventListener('submit', async (event) => {
   }
 })
 
+for (const event of ['pointerdown', 'keydown']) addEventListener(event, () => {
+  if (state.page === 'admin' && state.admin) api.touchSession()
+})
+setInterval(() => { if (api.currentSession()) api.checkIdle() }, 15_000)
+addEventListener('visibilitychange', () => {
+  if (!document.hidden && api.currentSession() && api.checkIdle() && state.page === 'admin') void loadAdmin()
+})
 addEventListener('hashchange', route)
 addEventListener('keydown', (event) => {
   if (state.page !== 'home' || !/^[1-8]$/.test(event.key)) return

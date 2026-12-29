@@ -12,8 +12,10 @@ Owner dashboard: `https://daynasurrrrr.github.io/pili-play-ph/#/admin`
 
 ## Supabase setup
 
+**Before going live, follow the [secure setup and release checklist](docs/SECURE_SETUP.md).** Both SQL migrations, Turnstile and the guest Edge Function are required. The original public order RPC is intentionally disabled by migration 002.
+
 1. Create a Supabase project at [supabase.com/dashboard](https://supabase.com/dashboard). Save the database password somewhere private.
-2. In **SQL Editor**, run `supabase/migrations/202612290001_initial.sql` in full. This creates the tables, admin-only row policies, safe public availability functions, order-request and reservation functions, and the product photo bucket.
+2. In **SQL Editor**, run `supabase/migrations/202612290001_initial.sql` in full, then `supabase/migrations/202612290002_security.sql` in full. This creates the tables, admin-only row policies, safe public availability functions, order-request and reservation functions, and the product photo bucket.
 3. In **Authentication → Providers → Email**, enable email/password sign-in and turn off public sign-ups.
 4. In **Authentication → Users**, create Faye's user with a strong password. Then run this in SQL Editor, replacing the email with the exact admin email:
 
@@ -25,7 +27,7 @@ Owner dashboard: `https://daynasurrrrr.github.io/pili-play-ph/#/admin`
 
    Verify one row was inserted. Do not share the password or place it in this repository.
 5. In **Project Settings → API**, copy the project URL and the **publishable** key (or legacy `anon` key). Put them in `src/config.js` as `supabaseUrl` and `supabaseAnonKey`. These keys are designed to be public; database row-level security is what protects data. **Never use or commit the `service_role` key.**
-6. In the new GitHub repository, open **Settings → Pages** and set **Build and deployment → Source** to **GitHub Actions**. Each push to `main` then deploys the site.
+6. Configure Turnstile and deploy the `submit-order` Edge Function as documented in the secure setup checklist. In the GitHub repository, open **Settings → Pages** and set **Build and deployment → Source** to **GitHub Actions**. Each push to `main` then deploys the site.
 7. Open the owner dashboard, sign in, add a test product in `Hidden` status, add one sellable option, upload a photo, save, and verify it remains hidden. Then publish it as `In stock` only after verifying its quantity and details.
 
 The new repository has a public website workflow, but the live admin remains unavailable until the Supabase setup steps and Pages setting are complete.
@@ -51,4 +53,5 @@ Expired reservations can be released with **Orders → Release expired holds**. 
 npm test
 node --check src/main.js
 node --check src/api.js
+# SQL smoke checks: supabase/tests/security.sql in a disposable project
 ```
