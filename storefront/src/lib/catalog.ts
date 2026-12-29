@@ -1,0 +1,68 @@
+import { originalArtwork, setProducts, findProduct, priceOf } from '../config/products'
+import type { Product, TileArt, Variant, OrderLine, Order } from './types'
+// @ts-expect-error Shared, tested JavaScript backend client from the owner dashboard.
+import { api } from '../../backend/api.js'
+// @ts-expect-error Public browser configuration, never a service role key.
+import { config } from '../../backend/config.js'
+
+type LiveVariant = { id: string; name: string; detail?: string; price: number; photo_url?: string; in_stock: boolean }
+type LiveProduct = { id: string; name: string; category: string; description?: string; age_label?: string; warnings?: string; status: string; variants: LiveVariant[] }
+const tidy = (s: string) => s.toLowerCase().trim()
+const fallbackArt = (photo: string | undefined, name: string, bg: TileArt['bg'] = 'teal'): TileArt => ({bg, alt: name, photo: photo && /^https:\/\//.test(photo) ? photo : undefined, cuts: []})
+export function adaptCatalog(rows: LiveProduct[]): Product[] {
+  const used = new Set<string>()
+  return rows.filter(row => ['in_stock','coming_soon'].includes(row.status)).map(row => {
+    const original = originalArtwork.find(p => tidy(p.name) === tidy(row.name) && !used.has(p.id))
+    if (original) used.add(original.id)
+    const buyable = (v: LiveVariant) => row.status === 'in_stock' && v.in_stock && Number.isFinite(v.price)
+    const available = row.variants.filter(buyable)
+    const cheapest = available.length ? Math.min(...available.map(v => v.price)) : null
+    const variants: Variant[] = row.variants.map(v => {
+      const old = original?.variants?.find(x => tidy(x.name) === tidy(v.name))
+      const art = old?.tile ?? (v.photo_url ? fallbackArt(v.photo_url, v.name, original?.tile.bg) : original?.tile ?? fallbackArt(undefined, v.name))
+      return {id:v.id, name:v.name, detail:v.detail, price:buyable(v) ? v.price : null, tile:art, pick:old?.pick ?? v.photo_url ?? ''}
+    })
+    // Always map real variant UUIDs; keep single-option Kit cards visually unchanged.
+    const single = variants.length === 1 && !original?.variants
+    const categoryName = tidy(row.category)
+    const category = categoryName.includes('puzzle') ? 'puzzles' : categoryName.includes('pretend') ? 'pretend' : /art|building|making/.test(categoryName) ? 'making' : original?.category ?? 'learning'
+    return {id:original?.id ?? row.id, dbVariantId:single ? variants[0]?.id : undefined, name:row.name, price:cheapest, category,
+      blurb:row.description ?? '', includes:[], age:row.age_label || undefined, safety:row.warnings || undefined,
+      facts:row.status === 'coming_soon' ? 'Coming soon' : cheapest === null ? 'Unavailable' : original?.facts,
+      tile:original?.tile ?? variants[0]?.tile ?? fallbackArt(undefined,row.name), round:original?.round, wide:original?.wide,
+      photos:original?.photos ?? [], variantLabel:original?.variantLabel ?? 'Option', variants:single ? undefined : variants}
+  })
+}
+/** Empty catalog still displays Kit's artwork as clearly identified inquiry-only previews, not stock. */
+export function previews(): Product[] {
+  return originalArtwork.map(p => ({...p, price:null, age:undefined, safety:undefined, facts:'Preview — ask availability', includes:[], preview:true,
+    variants:p.variants?.map(v=>({...v,price:null}))}))
+}
+export async function loadCatalog() {
+  try { const rows = await Promise.race([api.products(),new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error('Catalog timeout')),10000))]) as LiveProduct[]; setProducts(rows.length ? adaptCatalog(rows) : previews(),rows.length ? 'ready':'preview') }
+  catch { setProducts([], 'error') }
+}
+export async function verifyBasket(lines: OrderLine[]) {
+  const rows = adaptCatalog(await api.products() as LiveProduct[])
+  const resolved = lines.map(line => {
+    const product = rows.find(p => p.id===line.productId)
+    const variantId = product?.dbVariantId ?? line.variantId
+    if (!product || !variantId || priceOf(product,line.variantId) !== line.price) throw new Error('Stock or price changed. Refresh your basket before ordering.')
+    return {id:variantId, quantity:line.qty}
+  })
+  const results = await Promise.all(resolved.map(l=>api.canRequestQuantity(l.id,l.quantity)))
+  if(results.some((x:unknown)=>x!==true)) throw new Error('A requested quantity is unavailable. Refresh your basket.')
+  return resolved
+}
+export const siteKey: string = config.turnstileSiteKey
+export async function recordOrder(order: Order, time: string, token: string, requestId:string) {
+  const lines=await verifyBasket(order.lines)
+  if (!siteKey) return null
+  if (!token) throw new Error('Please complete verification.')
+  const result=await api.submitOrder({customer_name:order.name, phone:order.phone, fulfillment:order.fulfilment, requested_date:order.day,
+    requested_time:time, delivery_address:order.address, map_link:'', landmark:'', payment_method:order.payment, note:order.note},lines,token,requestId)
+  return result.order_code as string
+}
+export function currentBuyable(id:string, variantId?:string) {
+  const p=findProduct(id); return p && priceOf(p,variantId)!==null
+}
