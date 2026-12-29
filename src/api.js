@@ -1,37 +1,43 @@
 import { config, isConfigured } from './config.js'
 
 const SESSION_KEY = 'pili.supabase.session'
+const IDLE_MS = 30 * 60_000
 const BASE = () => config.supabaseUrl.replace(/\/$/, '')
+let generation = 0
+let refreshing = null
 
+class ApiError extends Error {
+  constructor(message, status) { super(message); this.status = status }
+}
 function session() {
-  try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null') } catch { return null }
+  try {
+    const value = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null')
+    return value?.access_token && value?.refresh_token && Number.isFinite(value.expires_at)
+      && Number.isFinite(value.lastActivity) ? value : null
+  } catch { return null }
 }
-
-async function freshSession() {
+function clearSession(notify = true) {
+  generation++
+  sessionStorage.removeItem(SESSION_KEY)
+  if (notify && typeof window !== 'undefined') window.dispatchEvent(new Event('pili:session-ended'))
+}
+function storeSession(data, lastActivity = Date.now()) {
+  const expires_at = data.expires_at ?? (Date.now() / 1000 + Number(data.expires_in))
+  if (!data.access_token || !data.refresh_token || !Number.isFinite(expires_at)) throw new Error('Invalid authentication response.')
+  sessionStorage.setItem(SESSION_KEY, JSON.stringify({ access_token: data.access_token, refresh_token: data.refresh_token, expires_at, lastActivity }))
+}
+function checkIdle() {
   const active = session()
-  if (!active?.refresh_token || !active.expires_at || active.expires_at * 1000 - Date.now() > 60_000) return active
-  const response = await fetch(`${BASE()}/auth/v1/token?grant_type=refresh_token`, {
-    method: 'POST',
-    headers: { apikey: config.supabaseAnonKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refresh_token: active.refresh_token }),
-  })
-  if (!response.ok) {
-    sessionStorage.removeItem(SESSION_KEY)
-    return null
-  }
-  const next = await response.json()
-  sessionStorage.setItem(SESSION_KEY, JSON.stringify(next))
-  return next
+  if (active && Date.now() - active.lastActivity >= IDLE_MS) { clearSession(); return false }
+  return Boolean(active)
 }
-
-async function request(path, { method = 'GET', body, token, prefer, headers = {} } = {}) {
-  if (!isConfigured()) throw new Error('The database is not configured yet. Follow the setup steps in the repository README.')
-  const active = token || path.startsWith('/auth/v1/token') || path.startsWith('/auth/v1/logout') ? null : await freshSession()
+async function rawRequest(path, { method = 'GET', body, token, prefer, headers = {} } = {}) {
+  if (!isConfigured()) throw new Error('Database not configured. Follow the README.')
   const response = await fetch(`${BASE()}${path}`, {
     method,
     headers: {
       apikey: config.supabaseAnonKey,
-      Authorization: `Bearer ${token || active?.access_token || config.supabaseAnonKey}`,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
       ...(prefer ? { Prefer: prefer } : {}),
       ...headers,
@@ -41,43 +47,94 @@ async function request(path, { method = 'GET', body, token, prefer, headers = {}
   const raw = await response.text()
   let data
   try { data = raw ? JSON.parse(raw) : null } catch { data = raw }
-  if (!response.ok) throw new Error(data?.message || data?.error_description || data?.hint || `Request failed (${response.status})`)
+  if (!response.ok) throw new ApiError(data?.message || data?.error_description || data?.error || `Request failed (${response.status})`, response.status)
   return data
 }
-
+async function freshSession(force = false) {
+  if (!checkIdle()) throw new ApiError('Your session expired. Sign in again.', 401)
+  const active = session()
+  if (!force && active.expires_at * 1000 - Date.now() > 60_000) return active
+  if (refreshing?.generation === generation) return refreshing.promise
+  const epoch = generation
+  const promise = (async () => {
+    try {
+      const next = await rawRequest('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: active.refresh_token } })
+      if (epoch !== generation || !checkIdle()) throw new ApiError('Session ended. Sign in again.', 401)
+      storeSession(next, session().lastActivity)
+      return session()
+    } catch (error) {
+      if (epoch === generation && [400, 401, 403].includes(error.status)) clearSession()
+      throw error
+    }
+  })()
+  refreshing = { generation: epoch, promise }
+  try { return await promise } finally { if (refreshing?.promise === promise) refreshing = null }
+}
+async function request(path, options = {}) {
+  if (options.public) return rawRequest(path, options)
+  const epoch = generation
+  const active = await freshSession()
+  try {
+    return await rawRequest(path, { ...options, token: active.access_token })
+  } catch (error) {
+    // Only retry reads. Retrying mutations can duplicate side effects.
+    if (error.status !== 401 || epoch !== generation) throw error
+    if ((options.method || 'GET') !== 'GET') { clearSession(); throw error }
+    try {
+      const next = session()?.access_token !== active.access_token ? session() : await freshSession(true)
+      if (!next || epoch !== generation) throw new ApiError('Session ended.', 401)
+      return await rawRequest(path, { ...options, token: next.access_token })
+    } catch (retryError) {
+      if (retryError.status === 401 && epoch === generation) clearSession()
+      throw retryError
+    }
+  }
+}
 const query = (params) => new URLSearchParams(params).toString()
 
 export const api = {
   isConfigured,
   currentSession: session,
+  checkIdle,
+  touchSession() {
+    if (checkIdle()) storeSession(session(), Date.now())
+  },
+  async verifyAdmin() {
+    const allowed = await request('/rest/v1/rpc/is_shop_admin', { method: 'POST', body: {} })
+    if (allowed !== true) { await this.signOut(); throw new Error('This account is not authorized as shop administrator.') }
+    return true
+  },
   async signIn(email, password) {
-    const data = await request(`/auth/v1/token?grant_type=password`, { method: 'POST', body: { email, password }, token: config.supabaseAnonKey })
-    sessionStorage.setItem(SESSION_KEY, JSON.stringify(data))
-    const allowed = await request('/rest/v1/rpc/is_shop_admin', { method: 'POST', body: {}, token: data.access_token })
-    if (!allowed) {
-      await this.signOut()
-      throw new Error('This account is not set up as a shop administrator.')
+    clearSession(false)
+    const epoch = generation
+    const data = await rawRequest('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password } })
+    if (epoch !== generation) throw new Error('Sign-in cancelled.')
+    try {
+      const allowed = await rawRequest('/rest/v1/rpc/is_shop_admin', { method: 'POST', body: {}, token: data.access_token })
+      if (epoch !== generation || allowed !== true) throw new Error('This account is not authorized as shop administrator.')
+      storeSession(data)
+    } catch (error) {
+      if (epoch === generation) clearSession()
+      void rawRequest('/auth/v1/logout?scope=local', { method: 'POST', token: data.access_token }).catch(() => {})
+      throw error
     }
-    return data
   },
   async signOut() {
     const active = session()
-    if (active?.access_token && isConfigured()) {
-      await request('/auth/v1/logout', { method: 'POST', token: active.access_token }).catch(() => {})
-    }
-    sessionStorage.removeItem(SESSION_KEY)
+    clearSession()
+    if (active?.access_token && isConfigured()) await rawRequest('/auth/v1/logout?scope=local', { method: 'POST', token: active.access_token }).catch(() => {})
   },
   async products() {
     const rows = await request(`/rest/v1/products?${query({
       select: 'id,name,description,category,age_label,min_age_months,warnings,status',
       status: 'in.(in_stock,coming_soon)',
       order: 'name.asc',
-    })}`)
+    })}`, { public: true })
     if (!rows.length) return []
     const ids = rows.map((item) => item.id).join(',')
     const [variants, stocks] = await Promise.all([
-      request(`/rest/v1/product_variants?${query({ select: 'id,product_id,name,detail,price,photo_url,sort_order,active', product_id: `in.(${ids})`, active: 'eq.true', order: 'sort_order.asc' })}`),
-      request('/rest/v1/rpc/public_stock', { method: 'POST', body: {} }),
+      request(`/rest/v1/product_variants?${query({ select: 'id,product_id,name,detail,price,photo_url,sort_order,active', product_id: `in.(${ids})`, active: 'eq.true', order: 'sort_order.asc' })}`, { public: true }),
+      request('/rest/v1/rpc/public_stock', { method: 'POST', body: {}, public: true }),
     ])
     const stockById = new Map(stocks.map((stock) => [stock.variant_id, stock.in_stock]))
     return rows.map((product) => ({
@@ -85,10 +142,12 @@ export const api = {
       variants: variants.filter((variant) => variant.product_id === product.id).map((variant) => ({ ...variant, in_stock: stockById.get(variant.id) ?? false })),
     }))
   },
-  async submitOrder(order, cartLines) {
-    const data = await request('/rest/v1/rpc/submit_order_request', {
+  async submitOrder(order, cartLines, challenge, requestId) {
+    const data = await request('/functions/v1/submit-order', {
+      public: true,
       method: 'POST',
       body: {
+        challenge, request_id: requestId,
         p_customer_name: order.customer_name,
         p_phone: order.phone,
         p_fulfillment: order.fulfillment,
@@ -102,10 +161,10 @@ export const api = {
         p_lines: cartLines.map((line) => ({ variant_id: line.id, quantity: line.quantity })),
       },
     })
-    return data[0]
+    return data
   },
   canRequestQuantity(variantId, quantity) {
-    return request('/rest/v1/rpc/can_request_quantity', { method: 'POST', body: { p_variant_id: variantId, p_quantity: quantity } })
+    return request('/rest/v1/rpc/can_request_quantity', { method: 'POST', body: { p_variant_id: variantId, p_quantity: quantity }, public: true })
   },
   async adminProducts() {
     return request('/rest/v1/products?select=*,product_codes(code),product_variants(*,variant_codes(code),inventory(*))&order=name.asc')

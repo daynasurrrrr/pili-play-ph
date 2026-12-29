@@ -1,0 +1,4 @@
+project_id = "pili-play-ph"
+
+[functions.submit-order]
+verify_jwt = false
