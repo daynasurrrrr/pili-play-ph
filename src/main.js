@@ -232,7 +232,7 @@ function basketPage() {
       <label>Note <span class="muted">(optional)</span><textarea name="note" rows="2">${esc(draft.note || '')}</textarea></label>
       <p class="policy-note compact">Please double-check your choices. Wait for our confirmation before paying. Online payment is due within 30 minutes after we confirm your total. For cash pickup, pay by 8 PM today. No COD. Customer pays the courier fee.</p>
       <div id="order-challenge"></div><p class="fine-print" id="challenge-status" role="status"></p>
-      <button class="button full" type="submit" ${state.loading ? 'disabled' : ''}>${state.loading ? 'Sending request…' : 'Send order request'}</button>
+      <button class="button full" type="submit" ${state.loading ? 'disabled' : ''}>${state.loading ? 'Preparing request…' : config.turnstileSiteKey ? 'Send order request' : 'Prepare Messenger order'}</button>
       <p class="fine-print">Sending a request does not confirm an order or reserve stock. We’ll verify availability and send the confirmed total before payment.</p>
     </form></div>` : `<div class="empty-state"><h2>Your basket is empty.</h2><p>Pick a toy you love and it’ll be waiting here.</p><a class="button" href="#shop">Browse toys</a></div>`}
   </main>${footer()}${basketDrawer()}`
@@ -241,7 +241,7 @@ function basketPage() {
 function submittedPage() {
   const data = state.submitted
   const message = orderMessage(data)
-  return `${header()}<main class="order-page submitted">${state.error ? toast(state.error) : ''}<div class="success-mark">✓</div><p class="eyebrow">Order request created</p><h1>Thanks, ${esc(data.customer_name)}!</h1><p>Your request <strong>${esc(data.order_code)}</strong> is not confirmed yet and no items are held. Copy the message below and send it in Messenger so we can check stock and confirm your total.</p>
+  return `${header()}<main class="order-page submitted">${state.error ? toast(state.error) : ''}<div class="success-mark">✓</div><p class="eyebrow">${data.manual ? 'Messenger order preview' : 'Order request created'}</p><h1>Thanks, ${esc(data.customer_name)}!</h1><p>${data.manual ? 'Your message is ready to copy. It has not been sent or saved as an order yet.' : `Your request <strong>${esc(data.order_code)}</strong> is not confirmed yet.`} No items are held. Copy the message below and send it in Messenger so we can check stock and confirm your total.</p>
     <div class="message-preview"><pre>${esc(message)}</pre></div>
     <div class="button-row"><button class="button" data-action="copy-request">Copy order message</button><a class="button outline" href="${esc(config.messengerUrl)}" target="_blank" rel="noreferrer">Open Messenger</a></div>
     <a class="back-link" href="#/">Back to the shop</a></main>${footer()}`
@@ -465,7 +465,7 @@ function mountChallenge() {
   const target = document.querySelector('#order-challenge')
   if (!target || state.loading) return
   const status = document.querySelector('#challenge-status')
-  if (!config.turnstileSiteKey) { status.textContent = 'Online orders are not configured yet. Please contact us on Messenger.'; return }
+  if (!config.turnstileSiteKey) { status.textContent = 'Online order tracking is coming soon. Prepare your order message and send it to us in Messenger.'; return }
   challengeScript ||= new Promise((resolve, reject) => {
     const script = document.createElement('script')
     script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
@@ -707,7 +707,7 @@ document.addEventListener('submit', async (event) => {
     if (state.loading) return
     const token = challengeToken
     for (const [key, value] of data.entries()) if (typeof value === 'string') state.orderDraft[key] = value
-    if (!token) { document.querySelector('#challenge-status').textContent = 'Complete the verification before sending.'; return }
+    if (config.turnstileSiteKey && !token) { document.querySelector('#challenge-status').textContent = 'Complete the verification before sending.'; return }
     state.loading = true; state.error = ''; render()
     try {
       const refreshed = await api.products()
@@ -730,6 +730,13 @@ document.addEventListener('submit', async (event) => {
         note: data.get('note'),
         subtotal: basketTotal(),
         lines: lines.map((line) => ({ product_name: line.current.product.name, variant_name: line.current.name, unit_price: line.current.price, quantity: line.quantity })),
+      }
+      if (!config.turnstileSiteKey) {
+        // Temporary guest handoff: no unauthenticated database write, no reservation.
+        state.submitted = { ...order, manual: true }
+        state.loading = false
+        render()
+        return
       }
       const fingerprint = JSON.stringify(order)
       if (fingerprint !== requestFingerprint) { requestFingerprint = fingerprint; requestKey = crypto.randomUUID() }
