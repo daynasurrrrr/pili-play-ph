@@ -97,6 +97,7 @@ function go(page) {
 function route() {
   if (api.currentSession()) api.checkIdle()
   const hash = location.hash.replace(/^#\/?/, '')
+  if (location.pathname.endsWith('/admin.html') && !hash.startsWith('admin')) { location.replace('./'); return }
   state.page = hash.startsWith('admin') ? 'admin' : hash === 'order' ? 'order' : 'home'
   state.error = ''
   render()
