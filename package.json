@@ -1,0 +1,8 @@
+{
+  "name": "pili-play-ph",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,752 @@
+import { api } from './api.js'
+import { config } from './config.js'
+import { AGE_GROUPS, filterProducts, orderMessage, peso } from './domain.js'
+
+const CART_KEY = 'pili.cart.v1'
+const app = document.querySelector('#app')
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date())
+const phDateTime = (value) => new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' }).format(new Date(value))
+const state = {
+  page: 'home',
+  products: [],
+  cart: loadCart(),
+  category: 'all',
+  age: 'all',
+  budget: 'all',
+  search: '',
+  selected: {},
+  loading: false,
+  error: '',
+  submitted: null,
+  admin: false,
+  adminTab: 'dashboard',
+  adminProducts: [],
+  orders: [],
+  expenses: [],
+  adjustments: [],
+  orderDraft: {},
+  notice: '',
+  reportPeriod: 'month',
+  reportBatch: 'all',
+}
+
+function esc(value = '') {
+  return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
+}
+
+let audioContext
+const tones = [261.63, 293.66, 329.63, 349.23, 392, 440, 493.88, 523.25]
+
+function playNote(index) {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext
+  const status = document.querySelector('.xylo-status')
+  if (!AudioContextClass || !tones[index]) {
+    if (status) status.textContent = 'This browser cannot play the xylophone sound.'
+    return
+  }
+  audioContext ||= new AudioContextClass()
+  if (audioContext.state === 'suspended') void audioContext.resume()
+  const oscillator = audioContext.createOscillator()
+  const gain = audioContext.createGain()
+  const now = audioContext.currentTime
+  oscillator.type = 'sine'
+  oscillator.frequency.value = tones[index]
+  gain.gain.setValueAtTime(0.0001, now)
+  gain.gain.exponentialRampToValueAtTime(0.22, now + 0.015)
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.65)
+  oscillator.connect(gain)
+  gain.connect(audioContext.destination)
+  oscillator.start(now)
+  oscillator.stop(now + 0.66)
+  if (status) status.textContent = `Note ${index + 1} played.`
+}
+
+function loadCart() {
+  try {
+    const items = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
+    return Array.isArray(items) ? items.filter((line) => line && typeof line.id === 'string' && Number.isInteger(line.quantity) && line.quantity > 0) : []
+  } catch {
+    return []
+  }
+}
+
+function saveCart() {
+  try { localStorage.setItem(CART_KEY, JSON.stringify(state.cart)) } catch { /* The basket remains available for this page visit. */ }
+}
+
+function allVariants() {
+  return state.products.flatMap((product) => (product.variants || []).map((variant) => ({ ...variant, product })))
+}
+
+function cartLines() {
+  const index = new Map(allVariants().map((variant) => [variant.id, variant]))
+  return state.cart.flatMap((line) => {
+    const match = index.get(line.id)
+    return match ? [{ ...match, quantity: line.quantity, oldPrice: line.priceAtAdd }] : []
+  })
+}
+
+function basketTotal() {
+  return cartLines().reduce((sum, line) => sum + Number(line.price) * line.quantity, 0)
+}
+
+function go(page) {
+  location.hash = page === 'home' ? '#/' : page === 'order' ? '#/order' : '#/admin'
+}
+
+function route() {
+  const hash = location.hash.replace(/^#\/?/, '')
+  state.page = hash.startsWith('admin') ? 'admin' : hash === 'order' ? 'order' : 'home'
+  state.error = ''
+  render()
+  if (state.page === 'home' || state.page === 'order') void refreshCatalog()
+  if (state.page === 'admin' && api.currentSession()) void loadAdmin()
+}
+
+async function refreshCatalog() {
+  if (!api.isConfigured()) return
+  try {
+    state.products = await api.products()
+    render()
+  } catch (error) {
+    state.error = error.message
+    render()
+  }
+}
+
+function header() {
+  const count = state.cart.reduce((sum, line) => sum + line.quantity, 0)
+  return `<header class="site-header">
+    <a class="brand" href="#/" aria-label="Pili Play PH home"><img class="brand-mark-image" src="./assets/mark.svg" alt=""><img class="wordmark" src="./assets/wordmark.webp" alt="Pili Play PH"></a>
+    <nav aria-label="Main navigation"><a href="#shop">Shop toys</a><a href="#how-to-order">How to order</a><a href="#contact">Contact</a></nav>
+    <button class="cart-button" data-action="basket">Basket <span>${count}</span></button>
+  </header>`
+}
+
+function footer() {
+  return `<footer class="site-footer" id="contact">
+    <div><a class="brand footer-brand" href="#/"><img class="brand-mark-image" src="./assets/mark.svg" alt=""><img class="wordmark" src="./assets/wordmark.webp" alt="Pili Play PH"></a><p>Thoughtful toys for curious little hands.</p></div>
+    <div><strong>Need a hand?</strong><a href="${esc(config.facebookUrl)}" target="_blank" rel="noreferrer">Message us on Facebook</a><a href="#/admin">Owner login</a></div>
+    <p class="footer-note">Please wait for our Messenger confirmation before paying. Your request does not reserve stock.</p>
+  </footer>`
+}
+
+function productCard(product) {
+  const variants = product.eligibleVariants || product.variants || []
+  const selectedId = state.selected[product.id]
+  const chosen = variants.find((variant) => variant.id === selectedId) || variants.find((variant) => variant.in_stock) || variants[0]
+  if (chosen) state.selected[product.id] = chosen.id
+  const availableVariants = variants.filter((variant) => variant.in_stock)
+  const lowest = availableVariants.length ? Math.min(...availableVariants.map((variant) => variant.price)) : Math.min(...variants.map((variant) => variant.price))
+  const from = availableVariants.length > 1 && new Set(availableVariants.map((variant) => variant.price)).size > 1
+  const isPreview = product.status === 'coming_soon'
+  const isAvailable = chosen?.in_stock && product.status === 'in_stock'
+  const art = chosen?.photo_url || product.photo_url || ''
+  const options = variants.map((variant) => `<option value="${esc(variant.id)}" ${variant.id === chosen?.id ? 'selected' : ''}>${esc(variant.name)}${isPreview ? '' : ` · ${peso(variant.price)}`}${variant.in_stock || isPreview ? '' : ' · Sold out'}</option>`).join('')
+  return `<article class="product-card">
+    <div class="product-art ${art ? '' : 'art-placeholder'}">
+      ${art ? `<img src="${esc(art)}" alt="${esc(product.name)} — ${esc(chosen?.name || '')}" loading="lazy">` : `<span aria-hidden="true">${esc((product.name || 'P').slice(0, 1))}</span>`}
+      <span class="stock-pill ${isPreview ? 'preview' : isAvailable ? 'available' : 'sold'}">${isPreview ? 'Coming soon · Expected January 2027' : isAvailable ? 'In stock' : 'Sold out'}</span>
+    </div>
+    <div class="product-body"><div class="product-heading"><div><p class="eyebrow">${esc(product.category || 'Toys')}</p><h3>${esc(product.name)}</h3></div>
+      <p class="product-price">${isPreview ? 'Coming soon' : `${from ? 'From ' : ''}${peso(lowest)}`}</p></div>
+      ${product.age_label ? `<p class="age-label">${esc(product.age_label)}</p>` : ''}
+      <p class="product-description">${esc(product.description || 'A new favorite for little hands.')}</p>
+      ${product.warnings ? `<p class="product-warning">${esc(product.warnings)}</p>` : ''}
+      ${variants.length > 1 ? `<label class="option-label">Choose an option<select data-option-for="${esc(product.id)}">${options}</select></label>` : ''}
+      ${isPreview
+        ? `<button class="button outline full" data-action="interest" data-product="${esc(product.id)}">I’m interested</button>`
+        : `<button class="button full" data-action="add" data-product="${esc(product.id)}" ${isAvailable ? '' : 'disabled'}>${isAvailable ? `Add to basket · ${peso(chosen.price)}` : 'Sold out'}</button>`}
+    </div>
+  </article>`
+}
+
+function shop() {
+  const filtered = filterProducts(state.products, { category: state.category, age: state.age, budget: state.budget, query: state.search })
+  const categories = [...new Set(state.products.map((product) => product.category).filter(Boolean))]
+  return `<section class="shop-section" id="shop">
+    <div class="section-heading"><div><p class="eyebrow">The toy shelf</p><h2>Find your next favorite.</h2></div><label class="search"><span class="sr-only">Search toys</span><input data-filter="search" type="search" placeholder="Search toys…" value="${esc(state.search)}"></label></div>
+    <div class="filter-bar" aria-label="Shop filters">
+      <label>Category<select data-filter="category"><option value="all">All toys</option>${categories.map((category) => `<option value="${esc(category)}" ${state.category === category ? 'selected' : ''}>${esc(category)}</option>`).join('')}</select></label>
+      <label>Shop by age<select data-filter="age"><option value="all">Any age</option>${AGE_GROUPS.map((group) => `<option value="${group.id}" ${state.age === group.id ? 'selected' : ''}>${group.label}</option>`).join('')}</select></label>
+      <label>Budget<select data-filter="budget"><option value="all">Any price</option><option value="200" ${state.budget === '200' ? 'selected' : ''}>Under ₱200</option><option value="350" ${state.budget === '350' ? 'selected' : ''}>Under ₱350</option><option value="500" ${state.budget === '500' ? 'selected' : ''}>Under ₱500</option></select></label>
+      ${(state.age !== 'all' || state.category !== 'all' || state.budget !== 'all' || state.search) ? '<button class="text-button" data-action="clear-filters">Clear filters</button>' : ''}
+    </div>
+    <p class="result-count">${filtered.length} ${filtered.length === 1 ? 'toy' : 'toys'}</p>
+    ${filtered.length ? `<div class="product-grid">${filtered.map(productCard).join('')}</div>` : `<div class="empty-state"><span aria-hidden="true">✳</span><h3>${state.products.length ? 'No toys match those filters.' : 'The shelf is being prepared.'}</h3><p>${state.products.length ? 'Try another age or budget, or clear your filters.' : 'We’re checking the new arrivals and quantities. Please check back soon.'}</p><button class="button outline" data-action="clear-filters">Clear filters</button></div>`}
+  </section>`
+}
+
+function homePage() {
+  return `${header()}
+    <main>
+      <section class="hero"><div class="hero-copy"><p class="eyebrow">Play is a little kind of magic</p><h1>Big ideas.<br><span>Little hands.</span></h1><p>Thoughtful toys, puzzles and playful learning for the curious kids in your life.</p><a class="button" href="#shop">Explore the toy shelf</a></div>
+        <div class="hero-art" aria-hidden="true"><span class="shape circle"></span><span class="shape triangle"></span><span class="shape block"></span><span class="toy-star">✳</span><span class="hero-caption">Made for<br>happy play</span></div>
+      </section>
+      ${shop()}
+      <section class="xylo-section" id="play">
+        <div class="xylo-copy"><p class="eyebrow">A little play break</p><h2>Try the xylophone.</h2><p>Tap a bar or press a number key from 1 to 8. What tune will you make?</p><p class="xylo-status" aria-live="polite">Choose a note to play.</p></div>
+        <div class="xylo-keys" role="group" aria-label="Playable xylophone">
+          ${['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C'].map((note, index) => `<button class="xylo-key key-${index + 1}" data-note="${index}" aria-label="Play ${note}${index === 7 ? '5' : '4'}" title="Key ${index + 1}"><span>${index + 1}</span></button>`).join('')}
+        </div>
+      </section>
+      <section class="how-section" id="how-to-order"><p class="eyebrow">Easy as play</p><h2>How to order</h2><div class="steps">
+        <article><span>01</span><h3>Choose your toys</h3><p>Add available options to your basket. Your basket does not reserve stock.</p></article>
+        <article><span>02</span><h3>Send your request</h3><p>We’ll check stock, confirm the delivery fee and send your final total through Messenger.</p></article>
+        <article><span>03</span><h3>Wait for confirmation</h3><p>Please wait for our confirmation before paying. Online payment is due within 30 minutes after confirmation.</p></article>
+      </div><p class="policy-note">Cash is for same-day pickup only and is due by 8 PM. We don’t offer cash on delivery. The customer pays the courier fee. We don’t accept returns for a change of mind.</p></section>
+      <section class="condition-section"><div><p class="eyebrow">A little note from us</p><h2>We’ll show you the details.</h2></div><p>If we spot a torn box or a missing piece, we’ll show you a photo, explain exactly what’s missing and confirm the price before you decide. Spare parts may not be available separately. We don’t accept returns for a change of mind.</p></section>
+    </main>${footer()}${state.error ? toast(state.error) : ''}${basketDrawer()}`
+}
+
+function basketDrawer() {
+  const lines = cartLines()
+  if (!lines.length) return ''
+  return `<aside class="basket-bar" aria-label="Your basket"><span>${lines.reduce((sum, line) => sum + line.quantity, 0)} items · <strong>${peso(basketTotal())}</strong></span><a class="button" href="#/order">Review basket</a></aside>`
+}
+
+function basketPage() {
+  const lines = cartLines()
+  if (state.submitted) return submittedPage()
+  const draft = state.orderDraft
+  const deliverySelected = draft.fulfillment === 'delivery'
+  const defaultPayment = deliverySelected ? 'maribank' : 'cash'
+  return `${header()}<main class="order-page"><a class="back-link" href="#/">← Back to toys</a><div class="order-title"><p class="eyebrow">Almost there</p><h1>Your basket</h1></div>
+    ${state.error ? toast(state.error) : ''}
+    ${lines.length ? `<div class="order-layout"><section class="basket-lines"><h2>Your toys</h2>${lines.map((line) => `<article class="basket-line">
+      <div class="basket-thumb">${line.photo_url ? `<img src="${esc(line.photo_url)}" alt="">` : `<span>${esc(line.product.name.slice(0, 1))}</span>`}</div>
+      <div class="basket-line-info"><h3>${esc(line.product.name)}</h3><p>${esc(line.name)}${line.detail ? ` · ${esc(line.detail)}` : ''}</p><p>${peso(line.price)} each</p>${line.oldPrice != null && line.oldPrice !== line.price ? `<p class="changed-price">Price changed from ${peso(line.oldPrice)}. Review before sending.</p>` : ''}${!line.in_stock ? '<p class="changed-price">This option is no longer available.</p>' : ''}</div>
+      <div class="qty-control"><button data-action="qty" data-id="${esc(line.id)}" data-delta="-1" aria-label="Remove one">−</button><span>${line.quantity}</span><button data-action="qty" data-id="${esc(line.id)}" data-delta="1" aria-label="Add one">+</button></div>
+      <strong>${peso(line.price * line.quantity)}</strong>
+    </article>`).join('')}
+      <div class="subtotal"><span>Subtotal before delivery</span><strong>${peso(basketTotal())}</strong><p>The shop confirms availability, delivery fee and final total through Messenger.</p></div>
+    </section><form class="order-form" id="order-form"><h2>Your details</h2><p class="form-intro">Hello! Kindly fill out the details below para ma-process nato inyong order.</p>
+      <label>Full name<input required name="customer_name" autocomplete="name" minlength="2" value="${esc(draft.customer_name || '')}"></label>
+      <label>Contact number<input required name="phone" autocomplete="tel" inputmode="tel" minlength="7" value="${esc(draft.phone || '')}"></label>
+      <fieldset><legend>Preferred method</legend><label class="choice"><input type="radio" name="fulfillment" value="pickup" ${!deliverySelected ? 'checked' : ''}> Pickup</label><label class="choice"><input type="radio" name="fulfillment" value="delivery" ${deliverySelected ? 'checked' : ''}> Delivery</label></fieldset>
+      <label>Preferred date<input required type="date" min="${today}" name="requested_date" value="${esc(draft.requested_date || today)}"></label>
+      <label>Preferred time<input required type="time" name="requested_time" value="${esc(draft.requested_time || '')}"></label>
+      <div class="delivery-fields" ${deliverySelected ? '' : 'hidden'}><label>Complete delivery address<textarea name="delivery_address" rows="3" autocomplete="street-address" ${deliverySelected ? 'required' : ''}>${esc(draft.delivery_address || '')}</textarea></label><label>Google Maps link<input type="url" name="map_link" placeholder="https://maps.google.com/…" value="${esc(draft.map_link || '')}"></label><label>Nearest landmark<input name="landmark" value="${esc(draft.landmark || '')}"></label></div>
+      <fieldset><legend>Payment method</legend><label class="choice"><input type="radio" name="payment_method" value="cash" ${!draft.payment_method || draft.payment_method === 'cash' ? (deliverySelected ? '' : 'checked') : ''}> Cash <small>Same-day pickup only</small></label><label class="choice"><input type="radio" name="payment_method" value="maribank" ${draft.payment_method === 'maribank' || (deliverySelected && !draft.payment_method) ? 'checked' : ''}> MariBank</label><label class="choice"><input type="radio" name="payment_method" value="bank" ${draft.payment_method === 'bank' ? 'checked' : ''}> Bank transfer</label></fieldset>
+      <label>Note <span class="muted">(optional)</span><textarea name="note" rows="2">${esc(draft.note || '')}</textarea></label>
+      <p class="policy-note compact">Please double-check your choices. Wait for our confirmation before paying. Online payment is due within 30 minutes after we confirm your total. For cash pickup, pay by 8 PM today. No COD. Customer pays the courier fee.</p>
+      <button class="button full" type="submit" ${state.loading ? 'disabled' : ''}>${state.loading ? 'Sending request…' : 'Send order request'}</button>
+      <p class="fine-print">Sending a request does not confirm an order or reserve stock. We’ll verify availability and send the confirmed total before payment.</p>
+    </form></div>` : `<div class="empty-state"><h2>Your basket is empty.</h2><p>Pick a toy you love and it’ll be waiting here.</p><a class="button" href="#shop">Browse toys</a></div>`}
+  </main>${footer()}${basketDrawer()}`
+}
+
+function submittedPage() {
+  const data = state.submitted
+  const message = orderMessage(data)
+  return `${header()}<main class="order-page submitted">${state.error ? toast(state.error) : ''}<div class="success-mark">✓</div><p class="eyebrow">Order request created</p><h1>Thanks, ${esc(data.customer_name)}!</h1><p>Your request <strong>${esc(data.order_code)}</strong> is not confirmed yet and no items are held. Copy the message below and send it in Messenger so we can check stock and confirm your total.</p>
+    <div class="message-preview"><pre>${esc(message)}</pre></div>
+    <div class="button-row"><button class="button" data-action="copy-request">Copy order message</button><a class="button outline" href="${esc(config.messengerUrl)}" target="_blank" rel="noreferrer">Open Messenger</a></div>
+    <a class="back-link" href="#/">Back to the shop</a></main>${footer()}`
+}
+
+function adminShell(content) {
+  return `<div class="admin-shell"><aside class="admin-sidebar"><a class="admin-brand" href="#/"><img class="brand-mark-image" src="./assets/mark.svg" alt=""><span>Owner dashboard</span></a>
+    <nav aria-label="Owner dashboard">${[['dashboard', 'Overview'], ['products', 'Products & stock'], ['orders', 'Orders'], ['reports', 'Sales & expenses']].map(([id, label]) => `<button data-admin-tab="${id}" class="${state.adminTab === id ? 'active' : ''}">${label}</button>`).join('')}</nav>
+    <button class="admin-signout" data-action="logout">Log out</button></aside><main class="admin-main">${content}</main></div>`
+}
+
+function loginPage() {
+  return `<main class="login-screen"><a class="back-link" href="#/">← Customer shop</a><form class="login-card" id="login-form"><span class="brand-mark">P</span><p class="eyebrow">Private owner access</p><h1>Welcome back.</h1><p>Sign in with the admin account created in Supabase.</p><label>Email<input type="email" name="email" autocomplete="username" required></label><label>Password<input type="password" name="password" autocomplete="current-password" required></label>${state.error ? `<p class="error">${esc(state.error)}</p>` : ''}<button class="button full">Sign in</button><p class="fine-print">Access is protected by Supabase authentication and database policies. No admin password is stored in this website.</p></form></main>`
+}
+
+async function loadAdmin() {
+  if (!api.isConfigured() || !api.currentSession()) return
+  try {
+    const [products, orders, expenses, adjustments] = await Promise.all([api.adminProducts(), api.adminOrders(), api.expenses(), api.inventoryAdjustments()])
+    state.adminProducts = products
+    state.orders = orders
+    state.expenses = expenses
+    state.adjustments = adjustments
+    state.admin = true
+    state.error = ''
+  } catch (error) {
+    state.error = error.message
+    if (/jwt|token|auth/i.test(error.message)) {
+      await api.signOut()
+      state.admin = false
+    }
+  }
+  render()
+}
+
+function dashboardPage() {
+  const orderTotal = state.orders.reduce((sum, order) => sum + Number(order.subtotal || 0), 0)
+  const completed = state.orders.filter((order) => order.status === 'completed')
+  const salesToday = completed.filter((order) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(order.updated_at)) === today)
+    .reduce((sum, order) => sum + order.subtotal - order.discount, 0)
+  const salesMonth = completed.filter((order) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(order.updated_at)).slice(0, 7) === today.slice(0, 7))
+    .reduce((sum, order) => sum + order.subtotal - order.discount, 0)
+  const pending = state.orders.filter((order) => order.status === 'request_submitted').length
+  const expired = state.orders.filter((order) => ['awaiting_payment', 'cash_due_at_pickup'].includes(order.status) && order.hold_expires_at && new Date(order.hold_expires_at) <= new Date()).length
+  const reserved = state.adminProducts.flatMap((product) => product.product_variants || []).flatMap((variant) => variant.inventory || []).reduce((sum, item) => sum + item.reserved, 0)
+  const low = state.adminProducts.filter((product) => ['in_stock', 'coming_soon'].includes(product.status)).flatMap((product) => product.product_variants || []).flatMap((variant) => variant.inventory || []).filter((item) => item.stock_on_hand - item.reserved > 0 && item.stock_on_hand - item.reserved <= 2).length
+  return `<header class="admin-heading"><div><p class="eyebrow">Your shop, at a glance</p><h1>Welcome back, Faye.</h1></div><button class="button outline" data-action="refresh-admin">Refresh</button></header>
+    <div class="metric-grid"><article><span>Products</span><strong>${state.adminProducts.filter((product) => product.status === 'in_stock').length}</strong></article><article><span>Pending requests</span><strong>${pending}</strong></article><article><span>Units reserved</span><strong>${reserved}</strong></article><article><span>Expired holds · release</span><strong>${expired}</strong></article><article><span>Low stock options</span><strong>${low}</strong></article><article><span>Sales today</span><strong>${peso(salesToday)}</strong></article><article><span>Sales this month</span><strong>${peso(salesMonth)}</strong></article><article><span>Order requests</span><strong>${state.orders.length}</strong></article><article><span>All request subtotals</span><strong>${peso(orderTotal)}</strong></article></div>
+    <section class="admin-panel"><div class="panel-title"><div><p class="eyebrow">Needs your attention</p><h2>Incoming requests</h2></div><button class="text-button" data-admin-tab="orders">See all orders →</button></div>
+    ${pending ? `<div class="table-wrap">${ordersTable(state.orders.filter((order) => order.status === 'request_submitted').slice(0, 5), true)}</div>` : '<p class="empty-admin">Nothing waiting for confirmation right now.</p>'}</section>
+    <p class="setup-reminder">Stock and prices stay hidden from customers until you publish the product. Only confirm an order after checking its options and total.</p>`
+}
+
+function productsPage() {
+  return `<header class="admin-heading"><div><p class="eyebrow">Owner controls</p><h1>Products & stock</h1></div><button class="button" data-action="new-product">+ Add product</button></header>
+    <div class="admin-panel"><p class="panel-note">Costs and exact stock are visible only in your signed-in admin account. Customers see availability labels, not counts.</p>
+    ${state.adminProducts.length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Product / option</th><th>Code</th><th>Stock</th><th>Reserved</th><th>Available</th><th>Cost</th><th>Price</th><th>Status</th><th></th></tr></thead><tbody>${state.adminProducts.flatMap((product) => (product.product_variants || []).map((variant) => {
+      const inventory = variant.inventory?.[0] || { stock_on_hand: 0, reserved: 0, purchase_cost: 0, purchase_cost_yuan: 0, yuan_to_peso: 0 }
+      return `<tr><td><strong>${esc(product.name)}</strong><small>${esc(variant.name)}</small></td><td>${esc(variant.variant_codes?.[0]?.code || '—')}</td><td>${inventory.stock_on_hand}</td><td>${inventory.reserved}</td><td><strong>${inventory.stock_on_hand - inventory.reserved}</strong></td><td><span>${peso(inventory.purchase_cost)}</span><small>¥${esc(inventory.purchase_cost_yuan)} × ₱${esc(inventory.yuan_to_peso)}</small></td><td>${peso(variant.price)}</td><td><span class="status-tag ${esc(product.status)}">${esc(product.status.replace('_', ' '))}</span></td><td><button class="text-button" data-action="edit-product" data-id="${esc(product.id)}">Edit</button><button class="text-button" data-action="adjust-stock" data-id="${esc(variant.id)}" data-stock="${esc(inventory.stock_on_hand)}">Adjust stock</button></td></tr>`
+    })).join('')}</tbody></table></div>` : '<p class="empty-admin">No products yet. Add the verified products and quantities before making them available to customers.</p>'}
+    ${state.adjustments.length ? `<div class="adjustment-history"><h2>Recent stock changes</h2><div class="table-wrap"><table class="data-table"><thead><tr><th>When</th><th>Product / option</th><th>Change</th><th>Reason</th></tr></thead><tbody>${state.adjustments.map((adjustment) => {
+      const match = state.adminProducts.flatMap((product) => (product.product_variants || []).map((variant) => ({ product, variant }))).find(({ variant }) => variant.id === adjustment.variant_id)
+      return `<tr><td>${phDateTime(adjustment.created_at)}</td><td>${match ? `${esc(match.product.name)} · ${esc(match.variant.name)}` : 'Archived option'}</td><td>${adjustment.adjustment > 0 ? '+' : ''}${adjustment.adjustment}</td><td>${esc(adjustment.reason)}</td></tr>`
+    }).join('')}</tbody></table></div></div>` : ''}</div>`
+}
+
+const statusLabel = (status) => ({
+  request_submitted: 'Pending review',
+  awaiting_payment: 'Awaiting payment',
+  cash_due_at_pickup: 'Cash due at pickup',
+  paid: 'Paid',
+  for_pickup: 'For pickup / dispatch',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+}[status] || status)
+
+function ordersTable(orders, compact = false) {
+  return `<table class="data-table"><thead><tr><th>Order</th><th>Customer</th><th>Items</th><th>Subtotal</th><th>Status</th>${compact ? '' : '<th>Next step</th>'}</tr></thead><tbody>${orders.map((order) => `<tr><td><strong>${esc(order.order_code)}</strong><small>${order.hold_expires_at ? `${new Date(order.hold_expires_at) <= new Date() ? 'EXPIRED · release' : 'Hold until'} ${phDateTime(order.hold_expires_at)}` : phDateTime(order.created_at)}</small></td><td>${esc(order.customer_name)}<small>${esc(order.phone)}</small></td><td>${order.lines?.reduce((sum, line) => sum + line.quantity, 0) ?? 0} items</td><td>${peso(order.subtotal)}</td><td><span class="status-tag ${esc(order.status)}">${esc(statusLabel(order.status))}</span></td>${compact ? '' : `<td><button class="button small outline" data-action="order-detail" data-id="${esc(order.id)}">Review</button></td>`}</tr>`).join('')}</tbody></table>`
+}
+
+function ordersPage() {
+  return `<header class="admin-heading"><div><p class="eyebrow">Messenger requests</p><h1>Orders</h1></div><button class="button outline" data-action="release-expired">Release expired holds</button></header>
+    <div class="admin-panel"><p class="panel-note">An incoming request is not confirmed. Confirm availability, set the delivery fee and final total to start a reservation.</p>
+    ${state.orders.length ? `<div class="table-wrap">${ordersTable(state.orders)}</div>` : '<p class="empty-admin">No order requests yet.</p>'}</div>`
+}
+
+function reportsPage() {
+  const startOfToday = Date.parse(`${today}T00:00:00Z`)
+  const orderDay = (order) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(order.updated_at))
+  const inPeriod = (day) => {
+    const dayMs = Date.parse(`${day}T00:00:00Z`)
+    if (state.reportPeriod === 'today') return day === today
+    if (state.reportPeriod === 'week') return dayMs >= startOfToday - 6 * 86400000 && dayMs <= startOfToday
+    if (state.reportPeriod === 'month') return day.startsWith(today.slice(0, 7))
+    return true
+  }
+  const completed = state.orders.filter((order) => order.status === 'completed' && inPeriod(orderDay(order)))
+  const filteredLines = completed.flatMap((order) => order.lines.filter((line) => state.reportBatch === 'all' || line.product_batch === state.reportBatch).map((line) => ({ ...line, order })))
+  const selectedSubtotal = filteredLines.reduce((sum, line) => sum + line.quantity * line.unit_price, 0)
+  const selectedDiscount = filteredLines.reduce((sum, line) => sum + (line.order.subtotal ? line.order.discount * line.quantity * line.unit_price / line.order.subtotal : 0), 0)
+  const revenue = Math.round(selectedSubtotal - selectedDiscount)
+  const cost = filteredLines.reduce((sum, line) => sum + line.quantity * line.unit_cost, 0)
+  const expenses = state.expenses.filter((expense) => inPeriod(expense.incurred_on)).reduce((sum, expense) => sum + expense.amount, 0)
+  const batches = [...new Set(state.orders.flatMap((order) => order.lines.map((line) => line.product_batch).filter(Boolean)))].sort()
+  return `<header class="admin-heading"><div><p class="eyebrow">Keep the books close</p><h1>Sales & expenses</h1></div><div class="button-row"><button class="button outline" data-action="export-orders">Export orders</button><button class="button outline" data-action="export-inventory">Export inventory</button></div></header>
+    <div class="filter-bar report-filters"><label>Period<select data-filter="report-period"><option value="today" ${state.reportPeriod === 'today' ? 'selected' : ''}>Today</option><option value="week" ${state.reportPeriod === 'week' ? 'selected' : ''}>Last 7 days</option><option value="month" ${state.reportPeriod === 'month' ? 'selected' : ''}>This month</option><option value="all" ${state.reportPeriod === 'all' ? 'selected' : ''}>All time</option></select></label><label>Batch<select data-filter="report-batch"><option value="all">All batches</option>${batches.map((batch) => `<option value="${esc(batch)}" ${state.reportBatch === batch ? 'selected' : ''}>${esc(batch)}</option>`).join('')}</select></label></div>
+    <div class="metric-grid"><article><span>Completed product sales</span><strong>${peso(revenue)}</strong></article><article><span>Cost of goods sold</span><strong>${peso(cost)}</strong></article><article><span>Gross profit</span><strong>${peso(revenue - cost)}</strong></article><article><span>Recorded expenses</span><strong>${peso(expenses)}</strong></article><article><span>Net profit (before other costs)</span><strong>${peso(revenue - cost - expenses)}</strong></article></div>
+    <section class="admin-panel"><div class="panel-title"><div><p class="eyebrow">Shop costs</p><h2>Expenses</h2></div></div><form id="expense-form" class="inline-form"><label>Description<input required name="description" placeholder="Packaging, shipping, ads…"></label><label>Amount (₱)<input required name="amount" type="number" min="0" step="1"></label><label>Category<select name="category"><option>International shipping</option><option>Local courier</option><option>Packaging</option><option>Advertising</option><option>Customs and fees</option><option>Other</option></select></label><button class="button small">Add expense</button></form>
+    ${state.expenses.length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Amount</th></tr></thead><tbody>${state.expenses.map((item) => `<tr><td>${esc(item.incurred_on)}</td><td>${esc(item.description)}</td><td>${esc(item.category)}</td><td>${peso(item.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty-admin">No expenses recorded yet.</p>'}</section>`
+}
+
+function adminContent() {
+  if (!api.isConfigured()) return `<main class="login-screen"><a class="back-link" href="#/">← Customer shop</a><section class="login-card"><span class="brand-mark">P</span><p class="eyebrow">Almost ready</p><h1>Admin setup needed.</h1><p>Connect the Supabase project and run the secure database setup before signing in. Follow the step-by-step guide in the repository README.</p></section></main>`
+  if (!api.currentSession() || !state.admin) return loginPage()
+  const content = state.adminTab === 'products' ? productsPage()
+    : state.adminTab === 'orders' ? ordersPage()
+      : state.adminTab === 'reports' ? reportsPage()
+        : dashboardPage()
+  return adminShell(`${state.error ? toast(state.error) : ''}${state.notice ? toast(state.notice, true) : ''}${content}`)
+}
+
+function productForm(product = null) {
+  const variants = product?.product_variants?.length ? product.product_variants : [{
+    name: 'Standard', detail: '', price: '', variant_code: '', stock_on_hand: 0, purchase_cost_yuan: 0, yuan_to_peso: 0, photo_url: '', sort_order: 0,
+  }]
+  const getInventory = (variant) => variant.inventory?.[0] || { stock_on_hand: 0, reserved: 0, purchase_cost: 0, purchase_cost_yuan: 0, yuan_to_peso: 0 }
+  return `<div class="modal-backdrop" data-action="close-modal"><section class="editor-modal" role="dialog" aria-modal="true" aria-labelledby="product-editor-title">
+    <header><div><p class="eyebrow">${product ? 'Edit catalog listing' : 'New listing'}</p><h2 id="product-editor-title">${product ? 'Edit product' : 'Add product'}</h2></div><button class="icon-button" data-action="close-modal" aria-label="Close">×</button></header>
+    <form id="product-form" data-id="${esc(product?.id || '')}">
+      <div class="form-grid"><label>Product name<input required name="name" value="${esc(product?.name || '')}"></label><label>Product code<input required name="product_code" value="${esc(product?.product_codes?.[0]?.code || '')}" pattern="[A-Za-z0-9._-]+" title="Use letters, numbers, dot, dash or underscore."></label>
+      <label>Category<input required name="category" value="${esc(product?.category || '')}" placeholder="Learning, Puzzles…"></label><label>Batch<input name="batch" value="${esc(product?.batch || '')}" placeholder="Batch 1"></label>
+      <label>Minimum age (months)<input name="min_age_months" type="number" min="0" value="${esc(product?.min_age_months ?? '')}" placeholder="Leave blank if unverified"></label>
+      <label>Age label<input name="age_label" value="${esc(product?.age_label || '')}" placeholder="e.g. 3+"></label><label>Product status<select name="status"><option value="hidden" ${product?.status === 'hidden' || !product ? 'selected' : ''}>Hidden</option><option value="in_stock" ${product?.status === 'in_stock' ? 'selected' : ''}>In stock</option><option value="coming_soon" ${product?.status === 'coming_soon' ? 'selected' : ''}>Coming soon</option><option value="archived" ${product?.status === 'archived' ? 'selected' : ''}>Archived</option></select></label></div>
+      <label>Description<textarea name="description" rows="3">${esc(product?.description || '')}</textarea></label><label>Safety warnings<textarea name="warnings" rows="2">${esc(product?.warnings || '')}</textarea></label>
+      <div class="variant-editor-head"><div><h3>Sellable options</h3><p>Each color/design/size has its own code, price and stock.</p></div><button type="button" class="button small outline" data-action="add-variant">+ Add option</button></div>
+      <div class="variant-rows">${variants.map((variant, index) => variantEditor(variant, getInventory(variant), index)).join('')}</div>
+      <div class="preview-box"><p class="eyebrow">Customer preview</p><strong data-preview-name>${esc(product?.name || 'Your product name')}</strong><p data-preview-desc>${esc(product?.description || 'Product description preview.')}</p></div>
+      <p class="fine-print">Publishing shows this item to customers. Verify codes, photos, warnings, stock and prices first.</p>
+      <div class="button-row"><button type="button" class="button outline" data-action="close-modal">Cancel</button><button class="button" type="submit">Save product</button></div>
+    </form>
+  </section></div>`
+}
+
+function variantEditor(variant, inventory, index) {
+  return `<fieldset class="variant-row"><legend>Option ${index + 1}</legend><input type="hidden" name="variant_id" value="${esc(variant.id || '')}">
+    <div class="form-grid"><label>Option name<input required name="variant_name" value="${esc(variant.name || '')}" placeholder="Blue / 80 pieces"></label><label>Option code<input required name="variant_code" value="${esc(variant.variant_codes?.[0]?.code || variant.variant_code || '')}" pattern="[A-Za-z0-9._-]+"></label>
+    <label>Price (₱)<input required name="price" type="number" min="0" step="1" value="${esc(variant.price ?? '')}"></label><label>Purchase cost (¥)<input required name="purchase_cost_yuan" type="number" min="0" step="0.01" value="${esc(inventory.purchase_cost_yuan ?? 0)}"></label>
+    <label>¥ → ₱ exchange rate<input required name="yuan_to_peso" type="number" min="0" step="0.0001" value="${esc(inventory.yuan_to_peso ?? 0)}"></label>
+    <label>Sellable stock${variant.id ? ' · adjust from inventory table' : ''}<input required name="stock_on_hand" type="number" min="${esc(inventory.reserved || 0)}" step="1" value="${esc(inventory.stock_on_hand ?? 0)}" ${variant.id ? 'readonly' : ''}></label><label>Option detail<input name="detail" value="${esc(variant.detail || '')}"></label>
+    <label class="photo-upload">Product photo<input type="file" name="photo_file" accept="image/*"><input type="hidden" name="photo_url" value="${esc(variant.photo_url || '')}"><span data-photo-status>${variant.photo_url ? 'Photo uploaded' : 'Choose a photo to upload when saving.'}</span></label>
+    <button type="button" class="text-button danger-text" data-action="remove-variant">Remove option</button></div></fieldset>`
+}
+
+function orderDetail(order) {
+  const total = order.subtotal - order.discount + Number(order.delivery_fee || 0)
+  const isRequest = order.status === 'request_submitted'
+  const canPay = ['awaiting_payment', 'cash_due_at_pickup'].includes(order.status)
+  const canDispatch = order.status === 'paid'
+  const canComplete = ['paid', 'for_pickup'].includes(order.status)
+  const canExtend = ['awaiting_payment', 'cash_due_at_pickup'].includes(order.status)
+  const lines = order.lines.map((line) => `${line.quantity} × ${line.product_name} · ${line.variant_name} — ${peso(line.quantity * line.unit_price)}`).join('\n')
+  const msg = [
+    `Pili Play PH — order confirmation ${order.order_code}`,
+    `Customer: ${order.customer_name}`,
+    `Schedule: ${order.requested_date}${order.requested_time ? ` · ${order.requested_time}` : ''}`,
+    `Fulfillment: ${order.fulfillment}`,
+    '',
+    lines,
+    `Subtotal: ${peso(order.subtotal)}`,
+    `Delivery fee: ${order.delivery_fee == null ? 'To be quoted' : peso(order.delivery_fee)}`,
+    `Discount: ${peso(order.discount)}`,
+    `Total amount due: ${peso(total)}`,
+    `Payment: ${order.payment_method} · ${statusLabel(order.status)}`,
+    ['paid', 'for_pickup', 'completed'].includes(order.status) ? `Amount paid: ${peso(order.paid_amount)}\nRemaining due: ${peso(Math.max(0, total - order.paid_amount))}` : '',
+    order.payment_deadline ? `Payment deadline: ${phDateTime(order.payment_deadline)}` : '',
+    'Thank you for supporting our little business!',
+  ].filter(Boolean).join('\n')
+  return `<div class="modal-backdrop" data-action="close-modal"><section class="editor-modal order-modal" role="dialog" aria-modal="true" aria-labelledby="order-title">
+    <header><div><p class="eyebrow">${esc(statusLabel(order.status))}</p><h2 id="order-title">${esc(order.order_code)}</h2></div><button class="icon-button" data-action="close-modal">×</button></header>
+    <div class="order-customer"><strong>${esc(order.customer_name)}</strong><a href="tel:${esc(order.phone)}">${esc(order.phone)}</a><p>${esc(order.fulfillment)} · ${esc(order.requested_date)} ${esc(order.requested_time)}</p>${order.delivery_address ? `<p>${esc(order.delivery_address)} ${esc(order.landmark)}</p>` : ''}${order.map_link ? `<a href="${esc(order.map_link)}" target="_blank" rel="noreferrer">Open map</a>` : ''}</div>
+    <ul class="order-detail-lines">${order.lines.map((line) => `<li><span>${line.quantity} × ${esc(line.product_name)} · ${esc(line.variant_name)}</span><strong>${peso(line.quantity * line.unit_price)}</strong></li>`).join('')}</ul>
+    <div class="seller-totals"><span>Subtotal <strong>${peso(order.subtotal)}</strong></span><span>Delivery fee <strong>${order.delivery_fee == null ? 'Pending quote' : peso(order.delivery_fee)}</strong></span><span>Discount <strong>${peso(order.discount)}</strong></span><span>Total due <strong>${peso(total)}</strong></span></div>
+    ${isRequest ? `<form id="confirm-form" data-id="${esc(order.id)}" class="confirm-form"><label>Delivery fee (₱)${order.fulfillment === 'pickup' ? '<small>Pickup is ₱0.</small>' : ''}<input type="number" name="delivery_fee" min="0" step="1" ${order.fulfillment === 'pickup' ? 'value="0" readonly' : 'required'}></label><label>Discount (₱)<input type="number" name="discount" min="0" max="${order.subtotal}" value="0" required></label><button class="button full">Confirm & reserve stock</button></form>` : ''}
+    <div class="button-row wrap">
+      ${canPay ? `<button class="button small" data-action="mark-paid" data-id="${esc(order.id)}">Mark paid</button>` : ''}
+      ${canExtend ? `<button class="button small outline" data-action="extend-hold" data-id="${esc(order.id)}">Extend reservation</button>` : ''}
+      ${canDispatch ? `<button class="button small" data-action="dispatch" data-id="${esc(order.id)}">Mark for pickup / dispatch</button>` : ''}
+      ${canComplete ? `<button class="button small" data-action="complete-order" data-id="${esc(order.id)}">Mark completed</button>` : ''}
+      ${!['completed', 'cancelled'].includes(order.status) ? `<button class="button small outline" data-action="cancel-order" data-id="${esc(order.id)}">Cancel & release stock</button>` : ''}
+      ${!isRequest ? `<button class="button small outline" data-action="copy-confirmation" data-id="${esc(order.id)}">Copy confirmation</button>` : ''}
+    </div><textarea class="sr" data-confirmation="${esc(order.id)}">${esc(msg)}</textarea>
+    ${order.note ? `<p class="order-note"><strong>Customer note:</strong> ${esc(order.note)}</p>` : ''}</section></div>`
+}
+
+function toast(message, success = false) {
+  return `<p class="toast ${success ? 'success' : ''}" role="status">${esc(message)}</p>`
+}
+
+function modalError(message) {
+  const modal = document.querySelector('.editor-modal')
+  if (!modal) return
+  modal.querySelector('.toast')?.remove()
+  modal.insertAdjacentHTML('afterbegin', toast(message))
+}
+
+function render() {
+  if (state.page === 'home') app.innerHTML = homePage()
+  else if (state.page === 'order') app.innerHTML = basketPage()
+  else app.innerHTML = adminContent()
+}
+
+function showModal(html) {
+  document.body.insertAdjacentHTML('beforeend', html)
+}
+
+function downloadCsv(name, rows) {
+  const csv = rows.map((row) => row.map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(',')).join('\r\n')
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+  link.download = name
+  link.click()
+  URL.revokeObjectURL(link.href)
+}
+
+function copyText(text) {
+  return navigator.clipboard?.writeText(text) || Promise.reject(new Error('Clipboard access is unavailable. Select and copy the text instead.'))
+}
+
+document.addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-action], [data-admin-tab], [data-note]')
+  if (!button) return
+  const { action, id } = button.dataset
+  if (button.matches('[data-note]')) {
+    playNote(Number(button.dataset.note))
+    return
+  }
+  if (button.dataset.adminTab) {
+    state.adminTab = button.dataset.adminTab
+    state.error = ''
+    render()
+    return
+  }
+  if (action === 'clear-filters') {
+    state.category = 'all'; state.age = 'all'; state.budget = 'all'; state.search = ''; render()
+  } else if (action === 'add') {
+    const product = state.products.find((item) => item.id === button.dataset.product)
+    const variant = product?.variants?.find((item) => item.id === state.selected[product.id])
+    if (variant?.in_stock && product.status === 'in_stock') {
+      const existing = state.cart.find((line) => line.id === variant.id)
+      if (existing) existing.quantity = Math.min(20, existing.quantity + 1)
+      else state.cart.push({ id: variant.id, quantity: 1, priceAtAdd: variant.price })
+      saveCart(); render()
+    }
+  } else if (action === 'qty') {
+    const line = state.cart.find((item) => item.id === id)
+    try {
+      if (line && Number(button.dataset.delta) > 0) {
+        const allowed = await api.canRequestQuantity(id, line.quantity + 1)
+        if (!allowed) throw new Error('That quantity is no longer available. The shop will confirm stock in Messenger.')
+      }
+      if (line) line.quantity += Number(button.dataset.delta)
+      state.cart = state.cart.filter((item) => item.quantity > 0 && item.quantity <= 20)
+      saveCart(); render()
+    } catch (error) { state.error = error.message; render() }
+  } else if (action === 'interest') {
+    const product = state.products.find((item) => item.id === button.dataset.product)
+    if (product) {
+      window.open(config.messengerUrl, '_blank', 'noopener')
+      try {
+        await copyText(`Hi! I'm interested in ${product.name}. Could you let me know when it is available?`)
+        button.textContent = 'Message copied — send it in Messenger'
+      } catch {
+        button.textContent = `Ask us about ${product.name} in Messenger`
+      }
+    }
+  } else if (action === 'basket') go('order')
+  else if (action === 'logout') {
+    await api.signOut()
+    state.admin = false; state.adminTab = 'dashboard'; render()
+  } else if (action === 'refresh-admin') await loadAdmin()
+  else if (action === 'new-product') showModal(productForm())
+  else if (action === 'edit-product') {
+    const product = state.adminProducts.find((item) => item.id === id)
+    if (product) showModal(productForm(product))
+  } else if (action === 'close-modal') {
+    const modal = button.closest('.modal-backdrop')
+    if (modal && (event.target === button || event.target === modal)) modal.remove()
+  } else if (action === 'add-variant') {
+    const rows = document.querySelector('.variant-rows')
+    rows.insertAdjacentHTML('beforeend', variantEditor({ name: '', variant_code: '', price: '', detail: '', stock_on_hand: 0, purchase_cost_yuan: 0, yuan_to_peso: 0 }, { stock_on_hand: 0, purchase_cost_yuan: 0, yuan_to_peso: 0 }, rows.children.length))
+  } else if (action === 'remove-variant') {
+    if (document.querySelectorAll('.variant-row').length > 1) button.closest('.variant-row').remove()
+  } else if (action === 'order-detail') {
+    const order = state.orders.find((item) => item.id === id)
+    if (order) showModal(orderDetail(order))
+  } else if (action === 'release-expired') {
+    try {
+      const count = await api.releaseExpired()
+      await loadAdmin()
+      state.error = `Released ${count} expired ${count === 1 ? 'hold' : 'holds'}.`
+      render()
+    } catch (error) { state.error = error.message; render() }
+  } else if (action === 'adjust-stock') {
+    const current = Number(button.dataset.stock)
+    const rawStock = prompt('Enter the new physical stock count (sellable units).', String(current))
+    if (rawStock !== null) {
+      const stock = Number(rawStock)
+      if (!Number.isInteger(stock) || stock < 0) {
+        state.error = 'Stock must be a whole number of zero or more.'
+        render()
+      } else {
+        const reason = prompt('Why is the stock changing? (e.g. restock, walk-in sale, damaged item)')
+        if (reason !== null) {
+          try {
+            await api.adjustInventory(id, stock, reason)
+            await loadAdmin()
+          } catch (error) { state.error = error.message; render() }
+        }
+      }
+    }
+  } else if (action === 'extend-hold') {
+    const answer = prompt('How many additional minutes? (Cash holds cannot extend past 8 PM.)', '30')
+    if (answer !== null) {
+      try {
+        const minutes = Number(answer)
+        if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) throw new Error('Enter a number of minutes from 1 to 1440.')
+        await api.extendOrder(id, minutes)
+        document.querySelector('.modal-backdrop')?.remove()
+        await loadAdmin()
+      } catch (error) { state.error = error.message; modalError(error.message) }
+    }
+  } else if (action === 'mark-paid' || action === 'dispatch' || action === 'complete-order' || action === 'cancel-order') {
+    const status = { 'mark-paid': 'paid', dispatch: 'for_pickup', 'complete-order': 'completed', 'cancel-order': 'cancelled' }[action]
+    try {
+      await api.setOrderStatus(id, status)
+      document.querySelector('.modal-backdrop')?.remove()
+      await loadAdmin()
+    } catch (error) { state.error = error.message; modalError(error.message) }
+  } else if (action === 'copy-confirmation') {
+    const text = document.querySelector(`[data-confirmation="${CSS.escape(id)}"]`)?.value
+    if (text) {
+      try { await copyText(text); button.textContent = 'Copied' } catch (error) { state.error = error.message; modalError(error.message) }
+    }
+  } else if (action === 'copy-request') {
+    if (state.submitted) {
+      try { await copyText(orderMessage(state.submitted)); button.textContent = 'Copied — send in Messenger' } catch (error) { state.error = error.message; render() }
+    }
+  } else if (action === 'export-orders') {
+    downloadCsv('pili-play-orders.csv', [['Order', 'Customer', 'Phone', 'Status', 'Subtotal', 'Delivery fee', 'Discount', 'Created'], ...state.orders.map((order) => [order.order_code, order.customer_name, order.phone, order.status, order.subtotal, order.delivery_fee, order.discount, order.created_at])])
+  } else if (action === 'export-inventory') {
+    const rows = [['Product', 'Product code', 'Option', 'Option code', 'Stock', 'Reserved', 'Cost (Yuan)', 'Yuan to Peso', 'Cost (Peso)', 'Price']]
+    state.adminProducts.forEach((product) => (product.product_variants || []).forEach((variant) => {
+      const inventory = variant.inventory?.[0] || {}
+      rows.push([product.name, product.product_codes?.[0]?.code, variant.name, variant.variant_codes?.[0]?.code, inventory.stock_on_hand, inventory.reserved, inventory.purchase_cost_yuan, inventory.yuan_to_peso, inventory.purchase_cost, variant.price])
+    }))
+    downloadCsv('pili-play-inventory.csv', rows)
+  }
+})
+
+document.addEventListener('change', (event) => {
+  const target = event.target
+  if (target.matches('[data-filter]')) {
+    if (target.dataset.filter === 'category') state.category = target.value
+    if (target.dataset.filter === 'age') state.age = target.value
+    if (target.dataset.filter === 'budget') state.budget = target.value
+    if (target.dataset.filter === 'report-period') state.reportPeriod = target.value
+    if (target.dataset.filter === 'report-batch') state.reportBatch = target.value
+    render()
+  } else if (target.matches('[data-option-for]')) {
+    state.selected[target.dataset.optionFor] = target.value
+    render()
+  } else if (target.name === 'fulfillment') {
+    const delivery = target.value === 'delivery'
+    document.querySelector('.delivery-fields').hidden = !delivery
+    const address = document.querySelector('[name="delivery_address"]')
+    address.required = delivery
+    if (delivery) {
+      document.querySelector('[name="payment_method"][value="cash"]').checked = false
+      document.querySelector('[name="payment_method"][value="maribank"]').checked = true
+    }
+  } else if (target.name === 'requested_date') {
+    if (target.value !== today || document.querySelector('[name="fulfillment"]:checked')?.value !== 'pickup') {
+      const cash = document.querySelector('[name="payment_method"][value="cash"]')
+      if (cash.checked) {
+        cash.checked = false
+        document.querySelector('[name="payment_method"][value="maribank"]').checked = true
+      }
+    }
+  } else if (target.name === 'photo_file' && target.files?.[0]) {
+    const row = target.closest('.variant-row')
+    row.dataset.photoFile = 'pending'
+    row.querySelector('[data-photo-status]').textContent = `${target.files[0].name} selected; upload starts when you save.`
+  }
+})
+
+document.addEventListener('input', (event) => {
+  if (event.target.matches('[data-filter="search"]')) {
+    state.search = event.target.value
+    const position = event.target.selectionStart
+    render()
+    const search = document.querySelector('[data-filter="search"]')
+    search?.focus()
+    search?.setSelectionRange(position, position)
+  } else if (event.target.name === 'name' && event.target.closest('#product-form')) {
+    document.querySelector('[data-preview-name]').textContent = event.target.value || 'Your product name'
+  } else if (event.target.name === 'description' && event.target.closest('#product-form')) {
+    document.querySelector('[data-preview-desc]').textContent = event.target.value || 'Product description preview.'
+  }
+})
+
+document.addEventListener('submit', async (event) => {
+  event.preventDefault()
+  const form = event.target
+  const data = new FormData(form)
+  if (form.id === 'login-form') {
+    const button = form.querySelector('button[type="submit"],button:not([type])')
+    button.disabled = true
+    try {
+      await api.signIn(data.get('email'), data.get('password'))
+      state.admin = true
+      await loadAdmin()
+    } catch (error) { state.error = error.message; render() }
+  } else if (form.id === 'order-form') {
+    for (const [key, value] of data.entries()) if (typeof value === 'string') state.orderDraft[key] = value
+    state.loading = true; state.error = ''; render()
+    try {
+      const refreshed = await api.products()
+      const current = new Map(refreshed.flatMap((product) => product.variants.map((variant) => [variant.id, { ...variant, product }])))
+      const lines = state.cart.map((line) => ({ ...line, current: current.get(line.id) }))
+      const changed = lines.some((line) => !line.current || !line.current.in_stock || line.current.price !== line.priceAtAdd)
+      state.products = refreshed
+      if (changed) throw new Error('Availability or price changed. Review your basket before sending the request.')
+      if (data.get('payment_method') === 'cash' && (data.get('fulfillment') !== 'pickup' || data.get('requested_date') !== today)) throw new Error('Cash is available for same-day pickup only. Choose another payment method.')
+      const order = {
+        customer_name: data.get('customer_name'),
+        phone: data.get('phone'),
+        fulfillment: data.get('fulfillment'),
+        requested_date: data.get('requested_date'),
+        requested_time: data.get('requested_time'),
+        delivery_address: data.get('delivery_address'),
+        map_link: data.get('map_link'),
+        landmark: data.get('landmark'),
+        payment_method: data.get('payment_method'),
+        note: data.get('note'),
+        subtotal: basketTotal(),
+        lines: lines.map((line) => ({ product_name: line.current.product.name, variant_name: line.current.name, unit_price: line.current.price, quantity: line.quantity })),
+      }
+      const submitted = await api.submitOrder(order, lines.map((line) => ({ id: line.id, quantity: line.quantity })))
+      state.submitted = { ...order, order_code: submitted.order_code }
+      state.orderDraft = {}
+      state.cart = []; saveCart()
+    } catch (error) { state.error = error.message }
+    state.loading = false
+    render()
+  } else if (form.id === 'product-form') {
+    const id = form.dataset.id || undefined
+    try {
+      const variants = [...form.querySelectorAll('.variant-row')].map((row, index) => ({
+        id: row.querySelector('[name="variant_id"]').value || undefined,
+        name: row.querySelector('[name="variant_name"]').value.trim(),
+        detail: row.querySelector('[name="detail"]').value.trim(),
+        variant_code: row.querySelector('[name="variant_code"]').value.trim(),
+        price: row.querySelector('[name="price"]').value,
+        purchase_cost_yuan: row.querySelector('[name="purchase_cost_yuan"]').value,
+        yuan_to_peso: row.querySelector('[name="yuan_to_peso"]').value,
+        stock_on_hand: row.querySelector('[name="stock_on_hand"]').value,
+        photo_url: row.querySelector('[name="photo_url"]').value,
+        photo_file: row.querySelector('[name="photo_file"]').files[0],
+        sort_order: index,
+      }))
+      const product = Object.fromEntries(['product_code', 'name', 'description', 'category', 'batch', 'age_label', 'min_age_months', 'warnings', 'status'].map((key) => [key, data.get(key)]))
+      product.product_code = product.product_code.trim()
+      product.name = product.name.trim()
+      product.min_age_months = product.min_age_months === '' ? null : Number(product.min_age_months)
+      if (product.status === 'in_stock' && !confirm('Publish this product now? Check the photos, age guidance, warnings, prices and available stock first.')) return
+      if (product.status === 'coming_soon' && !confirm('Publish this as an inquiry-only preview? Customers will not be able to add it to the basket.')) return
+      for (const variant of variants) {
+        if (variant.photo_file) variant.photo_url = await api.uploadPhoto(variant.photo_file)
+        delete variant.photo_file
+        if (Number(variant.purchase_cost_yuan) > 0 && Number(variant.yuan_to_peso) <= 0) throw new Error('Enter a valid Yuan-to-Peso exchange rate for each item with a Yuan cost.')
+      }
+      if (product.status === 'in_stock' && variants.every((variant) => Number(variant.stock_on_hand) <= 0)) throw new Error('Set positive stock before publishing an item as in stock.')
+      await api.saveProduct(product, variants, id)
+      document.querySelector('.modal-backdrop')?.remove()
+      state.notice = `${product.name} saved.`
+      await loadAdmin()
+    } catch (error) { state.error = error.message; modalError(error.message) }
+  } else if (form.id === 'confirm-form') {
+    try {
+      const fee = data.get('delivery_fee') === '' ? null : Number(data.get('delivery_fee'))
+      await api.confirmOrder(form.dataset.id, fee, Number(data.get('discount')))
+      document.querySelector('.modal-backdrop')?.remove()
+      await loadAdmin()
+    } catch (error) { state.error = error.message; modalError(error.message) }
+  } else if (form.id === 'expense-form') {
+    try {
+      await api.addExpense({ description: data.get('description'), amount: Number(data.get('amount')), category: data.get('category') })
+      await loadAdmin()
+      state.adminTab = 'reports'; render()
+    } catch (error) { state.error = error.message; render() }
+  }
+})
+
+addEventListener('hashchange', route)
+addEventListener('keydown', (event) => {
+  if (state.page !== 'home' || !/^[1-8]$/.test(event.key)) return
+  if (event.target instanceof HTMLElement && event.target.matches('input, textarea, select, [contenteditable="true"]')) return
+  playNote(Number(event.key) - 1)
+})
+route()
