@@ -42,3 +42,19 @@ it('ignores sold-out prices and rejects a sold-out selection even with a matchin
   vi.mocked(api.products).mockResolvedValue([item])
   await expect(verifyBasket([{productId:p.id,name:p.name,variantId:uuid,qty:1,price:199}])).rejects.toThrow('Stock or price changed')
 })
+
+import {pick, matches} from './browse'
+it('shows the correct block size in each price band',()=>{
+ const p=adaptCatalog([{...row,name:'DIY Building Blocks',category:'Blocks',variants:[{...variant,price:250},{...variant,id:'small',price:150}]}])[0]!
+ expect(matches(p,'Building & Construction')).toBe(true)
+ expect(pick(p,'0')?.price).toBe(150)
+ expect(pick(p,'1')?.price).toBe(250)
+ expect(pick(p,'2')).toBeNull()
+})
+it('distinguishes low, held and depleted stock',()=>{
+ const status=(in_stock:boolean,held:boolean,remaining?:number)=>adaptCatalog([{...row,variants:[{...variant,in_stock,held,remaining}]}])[0]!
+ expect(status(true,false,2).facts).toBe('Only 2 left!')
+ expect(status(false,true).facts).toBe('Temporarily Reserved')
+ expect(status(false,true).price).toBeNull()
+ expect(status(false,false).facts).toBe('Sold Out')
+})

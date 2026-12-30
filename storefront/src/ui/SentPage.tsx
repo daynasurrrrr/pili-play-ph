@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import shop from '../config/shop.json'
 import { useBasket } from '../lib/basket'
+import {track} from '../lib/catalog'
 import { emailLink, messengerLink, orderMessage } from '../lib/message'
 import { getOrder } from '../lib/orders'
 import { go } from '../lib/router'
@@ -44,18 +45,18 @@ export function SentPage({ id }: { id: string }) {
         <PageTitle>Press send in Messenger</PageTitle>
         <p>Open Messenger to send your request. Copy the order here if the chat box is empty. No stock is reserved until we confirm.</p>
         <div className="sent-actions">
-          <a className="button" href={messengerLink(text)} target="_blank" rel="noreferrer">Open Messenger</a>
+          <a className="button" onClick={()=>new Set(order.lines.map(l=>l.productId)).forEach(id=>track(id,"message"))} href={messengerLink(text)} target="_blank" rel="noreferrer">Open Messenger</a>
           <button type="button" className="button quiet" onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => {})}>{copied ? 'Copied' : 'Copy order'}</button>
           <a className="link" href={emailLink(`Order ${order.id}`, text)}>Email it</a>
         </div>
         <h2>After you send it</h2>
         <p>We’ll check stock and reply {shop.samples.replyTime} with your total.{' '}
           {order.payment === 'cash'
-            ? <>Wait for that reply before you go, then bring cash to {shop.address} before {clock(shop.pickupCutoffHour)}. <a href={shop.mapUrl} target="_blank" rel="noreferrer">Map</a></>
+            ? <>Wait for that reply before you go, then bring cash to {shop.address} before {clock(shop.pickupCutoffHour)}. We’ll send the pickup pin privately after confirmation.</>
             : `We’ll include the payment details. Pay within ${shop.payWithinMinutes} minutes to keep your toys.`}
         </p>
         {order.payment !== 'cash' && order.fulfilment === 'pickup' && (
-          <p>Then pick them up at {shop.address}, until {clock(shop.pickupCutoffHour)}. <a href={shop.mapUrl} target="_blank" rel="noreferrer">Map</a></p>
+          <p>Then pick them up at {shop.address}, until {clock(shop.pickupCutoffHour)}. We’ll send the pickup pin privately after confirmation.</p>
         )}
         <p><button type="button" className="link" onClick={change}>Change this order</button></p>
       </div>

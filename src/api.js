@@ -124,9 +124,11 @@ export const api = {
     clearSession()
     if (active?.access_token && isConfigured()) await rawRequest('/auth/v1/logout?scope=local', { method: 'POST', token: active.access_token }).catch(() => {})
   },
+  counts() { return request('/rest/v1/shop_counts?select=product_id,event,hits') },
+  track(item,action) { return request('/rest/v1/rpc/shop_click',{method:'POST',body:{item,action},public:true}).catch(()=>{}) },
   async products() {
     const rows = await request(`/rest/v1/products?${query({
-      select: 'id,name,description,category,age_label,min_age_months,warnings,status',
+      select: 'id,name,description,category,contents,skills,materials,badge,gallery,demo,age_label,min_age_months,warnings,status',
       status: 'in.(in_stock,coming_soon)',
       order: 'name.asc',
     })}`, { public: true })
@@ -134,12 +136,12 @@ export const api = {
     const ids = rows.map((item) => item.id).join(',')
     const [variants, stocks] = await Promise.all([
       request(`/rest/v1/product_variants?${query({ select: 'id,product_id,name,detail,price,photo_url,sort_order,active', product_id: `in.(${ids})`, active: 'eq.true', order: 'sort_order.asc' })}`, { public: true }),
-      request('/rest/v1/rpc/public_stock', { method: 'POST', body: {}, public: true }),
+      request('/rest/v1/rpc/shop_options', { method: 'POST', body: {}, public: true }),
     ])
-    const stockById = new Map(stocks.map((stock) => [stock.variant_id, stock.in_stock]))
+    const stockById = new Map(stocks.map((stock) => [stock.variant_id, stock]))
     return rows.map((product) => ({
       ...product,
-      variants: variants.filter((variant) => variant.product_id === product.id).map((variant) => ({ ...variant, in_stock: stockById.get(variant.id) ?? false })),
+      variants: variants.filter((variant) => variant.product_id === product.id).map((variant) => ({ ...variant, in_stock:false, ...stockById.get(variant.id) })),
     }))
   },
   async submitOrder(order, cartLines, challenge, requestId) {
@@ -253,3 +255,4 @@ export const api = {
     return `${BASE()}/storage/v1/object/public/product-photos/${name}`
   },
 }
+

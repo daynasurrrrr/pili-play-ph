@@ -195,7 +195,7 @@ export function OrderPage() {
               </label>
             ))}
           </div>
-          {draft.fulfilment === 'pickup' && <p className="hint">{shop.address}, until {clock(shop.pickupCutoffHour)}. <a href={shop.mapUrl} target="_blank" rel="noreferrer">Map</a></p>}
+          {draft.fulfilment === 'pickup' && <p className="hint">{shop.address}, until {clock(shop.pickupCutoffHour)}. We’ll send the pickup pin privately after confirmation.</p>}
           {draft.fulfilment === 'delivery' && <p className="hint">Delivery: {shop.samples.deliveryAreas}. We confirm the exact fee before you pay.</p>}
         </fieldset>
 

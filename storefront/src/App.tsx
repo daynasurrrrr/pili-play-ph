@@ -1,3 +1,4 @@
+import {Peek,Help} from './ui/Extras'
 import { useEffect, useState, type MouseEvent } from 'react'
 import { findProduct } from './config/products'
 import { startScroll, useRoute } from './lib/router'
@@ -41,10 +42,10 @@ export function App() {
       ) : (
         <main id="main">
           <Hero />
-          <Shop />
+          <Shop /><Peek />
           <Xylophone />
           <HowToOrder />
-          <Story />
+          <Story /><Help />
         </main>
       )}
       <Footer />
@@ -54,3 +55,4 @@ export function App() {
     </>
   )
 }
+

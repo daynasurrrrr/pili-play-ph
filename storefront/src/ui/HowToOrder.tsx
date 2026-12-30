@@ -28,9 +28,9 @@ export function HowToOrder() {
     <section className="how" id="how-to-order" aria-labelledby="how-title">
       <h2 id="how-title">How to order</h2>
       <ol>
-        <Step n={1} art={<ChooseScene />} title="Choose your toys" />
+        <Step n={1} art={<ChooseScene />} title="Pili na!">Choose your designs and quantities. Adding toys to the basket does not reserve them.</Step>
         <Step n={2} art={<SendScene total={exampleTotal()} />} title="Send the order form">Copy your request and press Send in Messenger. Only our confirmation reserves stock.</Step>
-        <Step n={3} art={<GetScene />} title="Pay, then get your toys">Pay online, or in cash if you pick up the same day.</Step>
+        <Step n={3} art={<GetScene />} title="Pay, then get your toys">Pay online within 30 minutes of confirmation or pay cash at pickup by 8 PM today. Unpaid holds are then released.</Step>
       </ol>
       <ul className="rules">
         <li><ClockArt hour={shop.pickupCutoffHour} />Pick up until {time(shop.pickupCutoffHour)}</li>
@@ -41,7 +41,7 @@ export function HowToOrder() {
         <summary>Delivery, pick-up and returns</summary>
         <dl>
           <div><dt>Pick-up</dt><dd>In {shop.city} until {time(shop.pickupCutoffHour)}. Confirmed cash pickups are held until 8 PM today. To switch to delivery, ask before 8 PM and pay the revised total online before dispatch.</dd></div>
-          <div><dt>Delivery</dt><dd>You cover the courier fee. No COD. {s.deliveryAreas}, {s.deliveryFee}, paid online. Same-day orders can go out until {time(shop.deliveryCutoffHour)}.</dd></div>
+          <div><dt>Delivery</dt><dd>You cover the courier fee. No COD. {s.deliveryAreas}, {s.deliveryFee}, paid online. Same-day orders depend on rider availability and can go out until {time(shop.deliveryCutoffHour)}.</dd></div>
           <div><dt>Paying</dt><dd>We confirm stock and your total in Messenger. Pay online within {shop.payWithinMinutes}{'\u00a0'}minutes of our reply.</dd></div>
           <div><dt>Product condition</dt><dd>If we spot a torn box or a missing piece, we’ll show you a photo, explain exactly what’s missing and confirm the price before you decide. Spare parts may not be available separately. We don’t accept returns for a change of mind.</dd></div>
         </dl>
