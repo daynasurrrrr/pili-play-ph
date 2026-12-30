@@ -67,6 +67,7 @@ export interface OrderDraft {
 export interface OrderLine { productId: string; variantId?: string; name: string; variant?: string; qty: number; price: number }
 
 export interface Order extends Omit<OrderDraft, 'payment'> {
+  recorded?: boolean
   id: string
   createdAt: string
   payment: PaymentId

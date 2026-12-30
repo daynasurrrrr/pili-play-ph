@@ -42,8 +42,8 @@ export function SentPage({ id }: { id: string }) {
   return (
     <main className="order sent" id="main">
       <div>
-        <PageTitle>Press send in Messenger</PageTitle>
-        <p>Open Messenger to send your request. Copy the order here if the chat box is empty. No stock is reserved until we confirm.</p>
+        <PageTitle>{order.recorded ? "Request received" : "Press send in Messenger"}</PageTitle>
+        <p>{order.recorded ? "Your request is pending. Send the summary in Messenger so we can reply there." : "Open Messenger to send your request."} Copy the order here if the chat box is empty. No stock is reserved until we confirm.</p>
         <div className="sent-actions">
           <a className="button" onClick={()=>new Set(order.lines.map(l=>l.productId)).forEach(id=>track(id,"message"))} href={messengerLink(text)} target="_blank" rel="noreferrer">Open Messenger</a>
           <button type="button" className="button quiet" onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => {})}>{copied ? 'Copied' : 'Copy order'}</button>
