@@ -409,7 +409,10 @@ function safeHttps(value) {
 }
 
 function orderDetail(order) {
+  const paid = ['paid','for_pickup','completed'].includes(order.status)
+  const pendingFee = order.fulfillment === 'delivery' && order.delivery_fee == null
   const total = order.subtotal - order.discount + Number(order.delivery_fee || 0)
+  const due = pendingFee ? 'Pending quote' : peso(paid ? Math.max(0,total - order.paid_amount) : total)
   const isRequest = order.status === 'request_submitted'
   const canPay = ['awaiting_payment', 'cash_due_at_pickup'].includes(order.status)
   const canDispatch = order.status === 'paid'
@@ -419,32 +422,34 @@ function orderDetail(order) {
   const msg = [
     `Pili Play PH — order confirmation ${order.order_code}`,
     `Customer: ${order.customer_name}`,
+    `Order date: ${phDateTime(order.created_at)}`,
+    `Quantity: ${order.lines.reduce((n,l)=>n+l.quantity,0)}`,
     `Schedule: ${order.requested_date}${order.requested_time ? ` · ${order.requested_time}` : ''}`,
     `Fulfillment: ${order.fulfillment}`,
     '',
     lines,
-    `Subtotal: ${peso(order.subtotal)}`,
-    `Delivery fee: ${order.delivery_fee == null ? 'To be quoted' : peso(order.delivery_fee)}`,
+    `Subtotal after discount: ${peso(order.subtotal-order.discount)}`,
+    `Delivery fee: ${pendingFee ? 'To be quoted' : peso(order.delivery_fee || 0)}`,
     `Discount: ${peso(order.discount)}`,
-    `Total amount due: ${peso(total)}`,
-    `Payment: ${order.payment_method} · ${statusLabel(order.status)}`,
+    `Total amount due: ${due}`,
+    `Payment: ${({cash:'Cash',maribank:'MariBank',bank:'Bank transfer'})[order.payment_method]} · ${paid ? 'Paid' : statusLabel(order.status)}`,
     ['paid', 'for_pickup', 'completed'].includes(order.status) ? `Amount paid: ${peso(order.paid_amount)}\nRemaining due: ${peso(Math.max(0, total - order.paid_amount))}` : '',
-    order.payment_deadline ? `Payment deadline: ${phDateTime(order.payment_deadline)}` : '',
+    !paid && order.payment_deadline ? `Payment deadline: ${phDateTime(order.payment_deadline)}` : '',
     'Thank you for supporting our little business!',
   ].filter(Boolean).join('\n')
   return `<div class="modal-backdrop" data-action="close-modal"><section class="editor-modal order-modal" role="dialog" aria-modal="true" aria-labelledby="order-title">
     <header><div><p class="eyebrow">${esc(statusLabel(order.status))}</p><h2 id="order-title">${esc(order.order_code)}</h2></div><button class="icon-button" data-action="close-modal">×</button></header>
     <div class="order-customer"><strong>${esc(order.customer_name)}</strong><a href="tel:${esc(order.phone)}">${esc(order.phone)}</a><p>${esc(order.fulfillment)} · ${esc(order.requested_date)} ${esc(order.requested_time)}</p>${order.delivery_address ? `<p>${esc(order.delivery_address)} ${esc(order.landmark)}</p>` : ''}${safeHttps(order.map_link) ? `<a href="${esc(safeHttps(order.map_link))}" target="_blank" rel="noopener noreferrer">Open map</a>` : ''}</div>
     <ul class="order-detail-lines">${order.lines.map((line) => `<li><span>${line.quantity} × ${esc(line.product_name)} · ${esc(line.variant_name)}</span><strong>${peso(line.quantity * line.unit_price)}</strong></li>`).join('')}</ul>
-    <div class="seller-totals"><span>Subtotal <strong>${peso(order.subtotal)}</strong></span><span>Delivery fee <strong>${order.delivery_fee == null ? 'Pending quote' : peso(order.delivery_fee)}</strong></span><span>Discount <strong>${peso(order.discount)}</strong></span><span>Total due <strong>${peso(total)}</strong></span></div>
-    ${isRequest ? `<form id="confirm-form" data-id="${esc(order.id)}" class="confirm-form"><label>Delivery fee (₱)${order.fulfillment === 'pickup' ? '<small>Pickup is ₱0.</small>' : ''}<input type="number" name="delivery_fee" min="0" step="1" ${order.fulfillment === 'pickup' ? 'value="0" readonly' : 'required'}></label><label>Discount (₱)<input type="number" name="discount" min="0" max="${order.subtotal}" value="0" required></label><button class="button full">Confirm & reserve stock</button></form>` : ''}
+    <div class="seller-totals"><span>Subtotal <strong>${peso(order.subtotal)}</strong></span><span>Delivery fee <strong>${pendingFee ? 'Pending quote' : peso(order.delivery_fee || 0)}</strong></span><span>Discount <strong>${peso(order.discount)}</strong></span><span>Total due <strong>${due}</strong></span></div>
+    ${isRequest ? `<form id="confirm-form" data-id="${esc(order.id)}" class="confirm-form"><label>Delivery fee (₱)${order.fulfillment === 'pickup' ? '<small>Pickup is ₱0.</small>' : ''}<input type="number" name="delivery_fee" min="0" step="1" ${order.fulfillment === 'pickup' ? 'value="0" readonly' : 'required'}></label><label>Discount (₱)<small>For a torn box, deduct ₱1–₱3 as agreed. Disclose missing parts separately before confirming.</small><input type="number" name="discount" min="0" max="${order.subtotal}" value="0" required></label><button class="button full">Confirm & reserve stock</button></form>` : ''}
     <div class="button-row wrap">
       ${canPay ? `<button class="button small" data-action="mark-paid" data-id="${esc(order.id)}">Mark paid</button>` : ''}
       ${canExtend ? `<button class="button small outline" data-action="extend-hold" data-id="${esc(order.id)}">Extend reservation</button>` : ''}
       ${canDispatch ? `<button class="button small" data-action="dispatch" data-id="${esc(order.id)}">Mark for pickup / dispatch</button>` : ''}
       ${canComplete ? `<button class="button small" data-action="complete-order" data-id="${esc(order.id)}">Mark completed</button>` : ''}
       ${!['completed', 'cancelled'].includes(order.status) ? `<button class="button small outline" data-action="cancel-order" data-id="${esc(order.id)}">Cancel & release stock</button>` : ''}
-      ${!isRequest ? `<button class="button small outline" data-action="copy-confirmation" data-id="${esc(order.id)}">Copy confirmation</button>` : ''}
+      ${!isRequest && order.status !== 'cancelled' ? `<button class="button small outline" data-action="copy-confirmation" data-id="${esc(order.id)}">Copy confirmation</button>` : ''}
     </div><textarea class="sr" data-confirmation="${esc(order.id)}">${esc(msg)}</textarea>
     ${order.note ? `<p class="order-note"><strong>Customer note:</strong> ${esc(order.note)}</p>` : ''}</section></div>`
 }

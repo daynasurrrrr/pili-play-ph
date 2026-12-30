@@ -23,6 +23,7 @@ export interface Variant {
 export interface Product {
   dbVariantId?: string
   preview?: boolean
+  minMonths?: number
   id: string
   name: string
   /** Pesos. null means the shop has not posted a price yet. */
@@ -55,6 +56,8 @@ export interface OrderDraft {
   /** YYYY-MM-DD in the shop's time zone, or '' while nothing is chosen. */
   day: string
   address: string
+  landmark?: string
+  mapLink?: string
   payment: PaymentId | ''
   note: string
 }

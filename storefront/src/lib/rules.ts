@@ -60,7 +60,7 @@ export function paymentOptions(
 ): { id: PaymentId; name: string; disabled: boolean; reason?: string }[] {
   const today = shopNow(now)
   // With no day chosen yet, cash is on offer only while today can still be picked.
-  const cashAllowed = fulfilment === 'pickup' && (day === '' ? today.hour < shop.pickupCutoffHour : day === today.day)
+  const cashAllowed = fulfilment === 'pickup' && (day === '' ? today.hour < shop.pickupCutoffHour : day === today.day && today.hour < shop.pickupCutoffHour)
   return shop.payments.map((p) => {
     const option = { id: p.id as PaymentId, name: p.name }
     return p.online || cashAllowed
@@ -96,6 +96,8 @@ export function fieldError(field: keyof OrderDraft, draft: OrderDraft, now: Date
       if (!option) return "Choose how you'll pay"
       return option.disabled ? `${option.reason}. Choose another way to pay` : null
     }
+    case 'mapLink':
+    case 'landmark':
     case 'note':
       return null
   }

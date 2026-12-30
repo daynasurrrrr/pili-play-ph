@@ -31,7 +31,7 @@ export function BasketDrawer({ open, onClose }: { open: boolean; onClose: () => 
         <BasketLines key={String(open)} />
         {lines.length > 0 && (
           <div className="drawer-foot">
-            <p className="total"><span>Toys</span><b><Price of={total} /></b></p>
+            <p className="total"><span>Subtotal before delivery</span><b><Price of={total} /></b></p>
             <a className="button" href="#/order" onClick={onClose}>Order now</a>
           </div>
         )}

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useState, useLayoutEffect, useRef } from 'react'
 import { catalogStatus, pricesVary, products } from '../config/products'
 import { useBasket } from '../lib/basket'
 import { filters, fits, setFilter, useFilter, type Filter } from '../lib/filter'
@@ -12,7 +12,11 @@ export function Shop() {
   const filter = useFilter()
   const bar = useRef<HTMLDivElement>(null)
   const grid = useRef<HTMLUListElement>(null)
-  const shown = products.filter((p) => fits(p, filter))
+  const [age,setAge] = useState('')
+  const [query,setQuery] = useState('')
+  const shown = products.filter(p => fits(p, filter)
+    && (!age || (p.minMonths != null && p.minMonths <= Number(age) && p.price !== null))
+    && p.name.toLowerCase().includes(query.trim().toLowerCase()))
 
   // The pill's front edge leads and its back edge catches up, so it reads as one thing sliding.
   useLayoutEffect(() => {
@@ -58,7 +62,17 @@ export function Shop() {
         </div>
         <p className="sr" role="status">{shown.length} toys</p>
       </div>
-      {catalogStatus === 'preview' && <p className="hint">Catalog preview. Ask us in Messenger about availability until the owner publishes stock.</p>}
+      <div className="find-toys">
+        <label>Shop by age <select value={age} onChange={e=>setAge(e.target.value)}>
+          <option value="">Any age</option>
+          {['6 months','9 months',...Array.from({length:13},(_,i)=>i===0?'1 year':(i+1)+' years')].map((label,i)=><option key={label} value={i===0?6:i===1?9:(i-1)*12}>{label}</option>)}
+        </select></label>
+        <input type="search" aria-label="Search toys" placeholder="Search toys" value={query} onChange={e=>setQuery(e.target.value)} />
+        <span aria-live="polite">{shown.length} results</span>
+        <button className="link" onClick={()=>{setAge('');setQuery('');setFilter('all')}}>Clear filters</button>
+      </div>
+      {age && <p className="hint">Check the minimum age on each toy for your child’s exact age.</p>}
+      {catalogStatus === 'preview'  && <p className="hint">Our collection is being prepared. Check back soon!</p>}
       {catalogStatus === 'error' && <p role="alert">Catalog could not be loaded. Refresh or contact us in Messenger.</p>}
       <ul className="grid" ref={grid}>
         {shown.map((p) => <Card key={p.id} toy={p} wide={filter === 'all' && !!p.wide} />)}
@@ -82,9 +96,9 @@ function Card({ toy, wide }: { toy: Product; wide: boolean }) {
       <div className="card-text">
         <h3><a href={`#/toy/${toy.id}`}>{toy.name}</a></h3>
         <p className="facts">{toy.facts}</p>
-        <p className="price">{toy.price === null ? 'Ask for price' : <>{pricesVary(toy) && 'From '}<Price of={toy.price} /></>}{toy.age && <span>Ages {toy.age.replace(' and up', '+')}</span>}</p>
+        <p className="price">{toy.price === null ? toy.preview ? 'Preview' : 'Sold out' : <>{pricesVary(toy) && 'From '}<Price of={toy.price} /></>}{toy.age && <span>Ages {toy.age.replace(' and up', '+')}</span>}</p>
         {toy.price === null ? (
-          <a className="button small toy-button plain" href={messengerLink(`Hi! Is this available: ${toy.name}?`)} target="_blank" rel="noreferrer">Ask<span className="sr"> about {toy.name}, opens Messenger</span></a>
+          <a className="button small toy-button plain" href={messengerLink(`Hi! Is this available: ${toy.name}?`)} target="_blank" rel="noreferrer">{toy.preview ? 'I’m interested' : 'Ask about restock'}<span className="sr"> about {toy.name}, opens Messenger</span></a>
         ) : toy.variants ? (
           <a className="button small toy-button plain" href={`#/toy/${toy.id}`}>Choose {toy.variantLabel?.toLowerCase()}<span className="sr"> of {toy.name}</span></a>
         ) : (

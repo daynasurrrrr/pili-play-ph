@@ -6,7 +6,7 @@ import { api } from '../../backend/api.js'
 import { config } from '../../backend/config.js'
 
 type LiveVariant = { id: string; name: string; detail?: string; price: number; photo_url?: string; in_stock: boolean }
-type LiveProduct = { id: string; name: string; category: string; description?: string; age_label?: string; warnings?: string; status: string; variants: LiveVariant[] }
+type LiveProduct = { id: string; name: string; category: string; description?: string; min_age_months?: number | null; age_label?: string; warnings?: string; status: string; variants: LiveVariant[] }
 const tidy = (s: string) => s.toLowerCase().trim()
 const fallbackArt = (photo: string | undefined, name: string, bg: TileArt['bg'] = 'teal'): TileArt => ({bg, alt: name, photo: photo && /^https:\/\//.test(photo) ? photo : undefined, cuts: []})
 export function adaptCatalog(rows: LiveProduct[]): Product[] {
@@ -19,18 +19,19 @@ export function adaptCatalog(rows: LiveProduct[]): Product[] {
     const cheapest = available.length ? Math.min(...available.map(v => v.price)) : null
     const variants: Variant[] = row.variants.map(v => {
       const old = original?.variants?.find(x => tidy(x.name) === tidy(v.name))
-      const art = old?.tile ?? (v.photo_url ? fallbackArt(v.photo_url, v.name, original?.tile.bg) : original?.tile ?? fallbackArt(undefined, v.name))
-      return {id:v.id, name:v.name, detail:v.detail, price:buyable(v) ? v.price : null, tile:art, pick:old?.pick ?? v.photo_url ?? ''}
+      const art = (v.photo_url ? fallbackArt(v.photo_url, v.name, original?.tile.bg) : old?.tile ?? original?.tile ?? fallbackArt(undefined, v.name))
+      return {id:v.id, name:v.name, detail:v.detail, price:buyable(v) ? v.price : null, tile:art, pick:v.photo_url ?? old?.pick ?? ''}
     })
     // Always map real variant UUIDs; keep single-option Kit cards visually unchanged.
     const single = variants.length === 1 && !original?.variants
     const categoryName = tidy(row.category)
     const category = categoryName.includes('puzzle') ? 'puzzles' : categoryName.includes('pretend') ? 'pretend' : /art|building|making/.test(categoryName) ? 'making' : original?.category ?? 'learning'
     return {id:original?.id ?? row.id, dbVariantId:single ? variants[0]?.id : undefined, name:row.name, price:cheapest, category,
-      blurb:row.description ?? '', includes:[], age:row.age_label || undefined, safety:row.warnings || undefined,
-      facts:row.status === 'coming_soon' ? 'Coming soon' : cheapest === null ? 'Unavailable' : original?.facts,
-      tile:original?.tile ?? variants[0]?.tile ?? fallbackArt(undefined,row.name), round:original?.round, wide:original?.wide,
-      photos:original?.photos ?? [], variantLabel:original?.variantLabel ?? 'Option', variants:single ? undefined : variants}
+      blurb:row.description ?? '', includes:[], preview:row.status === 'coming_soon', minMonths:row.min_age_months ?? undefined,
+      age:row.min_age_months == null ? undefined : row.min_age_months < 12 || row.min_age_months % 12 ? row.min_age_months+' months+' : (row.min_age_months/12)+' years+', safety:row.warnings || undefined,
+      facts:row.status === 'coming_soon' ? 'Coming soon · Expected January 2027' : cheapest === null ? 'Sold out' : 'In stock',
+      tile:variants.find(v=>v.price===cheapest)?.tile ?? original?.tile ?? variants[0]?.tile ?? fallbackArt(undefined,row.name), round:original?.round, wide:row.variants.some(v=>v.photo_url) ? undefined : original?.wide,
+      photos:row.variants.some(v=>v.photo_url) ? [] : original?.photos ?? [], variantLabel:original?.variantLabel ?? 'Option', variants:single ? undefined : variants}
   })
 }
 /** Empty catalog still displays Kit's artwork as clearly identified inquiry-only previews, not stock. */
@@ -39,7 +40,7 @@ export function previews(): Product[] {
     variants:p.variants?.map(v=>({...v,price:null}))}))
 }
 export async function loadCatalog() {
-  try { const rows = await Promise.race([api.products(),new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error('Catalog timeout')),10000))]) as LiveProduct[]; setProducts(rows.length ? adaptCatalog(rows) : previews(),rows.length ? 'ready':'preview') }
+  try { const rows = await Promise.race([api.products(),new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error('Catalog timeout')),10000))]) as LiveProduct[]; setProducts(adaptCatalog(rows),rows.length ? 'ready':'preview') }
   catch { setProducts([], 'error') }
 }
 export async function verifyBasket(lines: OrderLine[]) {
@@ -60,7 +61,7 @@ export async function recordOrder(order: Order, time: string, token: string, req
   if (!siteKey) return null
   if (!token) throw new Error('Please complete verification.')
   const result=await api.submitOrder({customer_name:order.name, phone:order.phone, fulfillment:order.fulfilment, requested_date:order.day,
-    requested_time:time, delivery_address:order.address, map_link:'', landmark:'', payment_method:order.payment, note:order.note},lines,token,requestId)
+    requested_time:time, delivery_address:order.address, map_link:order.mapLink ?? '', landmark:order.landmark ?? '', payment_method:order.payment, note:order.note},lines,token,requestId)
   return result.order_code as string
 }
 export function currentBuyable(id:string, variantId?:string) {

@@ -32,3 +32,13 @@ describe('secure live catalog',()=>{
     await expect(verifyBasket([line])).rejects.toThrow('quantity is unavailable')
   })
 })
+
+it('ignores sold-out prices and rejects a sold-out selection even with a matching price',async()=>{
+  const item={...row,min_age_months:18,variants:[{...variant,in_stock:false},{...variant,id:'other',price:250}]}
+  const p=adaptCatalog([item])[0]!
+  expect(p.price).toBe(250)
+  expect(p.minMonths).toBe(18)
+  expect(priceOf(p,uuid)).toBeNull()
+  vi.mocked(api.products).mockResolvedValue([item])
+  await expect(verifyBasket([{productId:p.id,name:p.name,variantId:uuid,qty:1,price:199}])).rejects.toThrow('Stock or price changed')
+})

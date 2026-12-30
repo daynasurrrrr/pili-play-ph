@@ -32,9 +32,9 @@ export function SentPage({ id }: { id: string }) {
     const mine = order.lines.map(({ productId, variantId, qty }) => ({ productId, variantId, qty }))
     const since = lines.filter((l) => !mine.some((m) => m.productId === l.productId && m.variantId === l.variantId))
     replace([...mine, ...since.map(({ productId, variantId, qty }) => ({ productId, variantId, qty }))])
-    const { name, phone, fulfilment, day, address, payment, note } = order
+    const { name, phone, fulfilment, day, address, mapLink, landmark, payment, note } = order
     setReplaces(order.id)
-    saveDraft({ name, phone, fulfilment, day, address, payment, note })
+    saveDraft({ name, phone, fulfilment, day, address, mapLink, landmark, payment, note })
     go('#/order')
   }
 
@@ -63,3 +63,4 @@ export function SentPage({ id }: { id: string }) {
     </main>
   )
 }
+

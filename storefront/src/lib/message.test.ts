@@ -20,7 +20,7 @@ Mobile: 0917 123 4567
 
 2 x Children's Jigsaw Puzzle (Outer Space) - ₱300
 1 x Wooden Salad Play Set - ₱215
-Items total: ₱515
+Subtotal before delivery: ₱515
 
 Pick up: Sun, Dec 27
 Payment: MariBank transfer`)

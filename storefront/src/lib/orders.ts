@@ -25,6 +25,7 @@ export function createOrder(draft: OrderDraft, lines: OrderLine[], now: Date = n
     phone: normalisePhone(draft.phone) as string,
     fulfilment: draft.fulfilment,
     day: draft.day,
+    ...(draft.fulfilment === 'delivery' ? {mapLink:draft.mapLink?.trim(), landmark:draft.landmark?.trim()} : {}),
     address: draft.fulfilment === 'delivery' ? draft.address.trim() : '',
     payment: draft.payment as PaymentId,
     note: draft.note.trim(),

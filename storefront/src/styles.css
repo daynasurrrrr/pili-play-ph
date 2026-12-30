@@ -579,3 +579,5 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--teal); ou
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.find-toys{display:flex;align-items:center;gap:1rem;flex-wrap:wrap;margin:1rem 0;font-weight:600}.find-toys input,.find-toys select{background:white;color:inherit;border:1px solid #dad5c9;border-radius:1.5rem;padding:.65rem 1rem;font:inherit;max-width:100%}
