@@ -68,6 +68,7 @@ export async function recordOrder(order: Order, time: string, token: string, req
   if (!token) throw new Error('Please complete verification.')
   const result=await api.submitOrder({customer_name:order.name, phone:order.phone, fulfillment:order.fulfilment, requested_date:order.day,
     requested_time:time, delivery_address:order.address, map_link:order.mapLink ?? '', landmark:order.landmark ?? '', payment_method:order.payment, note:order.note},lines,token,requestId)
+  if (!result?.order_code || !result?.order_id) throw new Error('Could not confirm your request. Please retry.')
   return result.order_code as string
 }
 export function currentBuyable(id:string, variantId?:string) {

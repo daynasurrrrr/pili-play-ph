@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { adaptCatalog, previews, verifyBasket } from './catalog'
+import { adaptCatalog, previews, verifyBasket, recordOrder } from './catalog'
 import { priceOf } from '../config/products'
-vi.mock('../../backend/api.js',()=>({api:{products:vi.fn(),canRequestQuantity:vi.fn()}}))
+vi.mock('../../backend/api.js',()=>({api:{submitOrder:vi.fn(),products:vi.fn(),canRequestQuantity:vi.fn()}}))
 // @ts-expect-error Shared JavaScript client has no TypeScript declarations.
 import { api } from '../../backend/api.js'
 const uuid='7bb4b8d7-2208-48d8-8822-413c320894a6'
@@ -57,4 +57,15 @@ it('distinguishes low, held and depleted stock',()=>{
  expect(status(false,true).facts).toBe('Temporarily Reserved')
  expect(status(false,true).price).toBeNull()
  expect(status(false,false).facts).toBe('Sold Out')
+})
+it('requires verification and a server receipt before reporting a saved order',async()=>{
+  vi.mocked(api.products).mockResolvedValue([row])
+  vi.mocked(api.canRequestQuantity).mockResolvedValue(true)
+  const order={id:'local',createdAt:'',name:'Test',phone:'09000000000',fulfilment:'delivery' as const,day:'2026-12-31',address:'Test only',payment:'maribank' as const,note:'',subtotal:199,lines:[{productId:'eight-in-one',name:row.name,qty:1,price:199}]}
+  await expect(recordOrder(order,'15:44','','request')).rejects.toThrow('verification')
+  expect(api.submitOrder).not.toHaveBeenCalled()
+  vi.mocked(api.submitOrder).mockResolvedValueOnce({}).mockResolvedValueOnce({order_id:'id',order_code:'PP-SERVER'})
+  await expect(recordOrder(order,'15:44','token','request')).rejects.toThrow('confirm')
+  await expect(recordOrder(order,'15:44','token2','request')).resolves.toBe('PP-SERVER')
+  expect(api.submitOrder).toHaveBeenLastCalledWith(expect.objectContaining({requested_time:'15:44'}),[{id:uuid,quantity:1}],'token2','request')
 })

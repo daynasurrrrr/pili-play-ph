@@ -113,7 +113,7 @@ export function OrderPage() {
     setSending(true)
     try {
       const code=await recordOrder(order,requestedTime,token,attempt.current.key)
-      const finished={...order,id:code ?? order.id,note:[order.note,`Preferred time: ${requestedTime}`,...(!code?['Messenger request only — not yet recorded']:[])].filter(Boolean).join(' | ')}
+      const finished={...order,recorded:!!code,id:code ?? order.id,note:[order.note,`Preferred time: ${requestedTime}`,...(!code?['Messenger request only — not yet recorded']:[])].filter(Boolean).join(' | ')}
       const text=orderMessage(finished)
       await saveOrder(finished)
       void navigator.clipboard?.writeText(text).catch(()=>{})
@@ -249,7 +249,7 @@ export function OrderPage() {
         <Challenge key={challengeVersion} onToken={setToken}/>
         {sendError && <p role="alert" className="hint">{sendError}</p>}
         <div className="send">
-          <button type="submit" className="button" disabled={sending}>{sending ? 'Preparing…' : 'Prepare order for Messenger'}</button>
+          <button type="submit" className="button" disabled={sending}>{sending ? 'Preparing…' : siteKey ? 'Submit order request' : 'Prepare order for Messenger'}</button>
           <p>Open Messenger on the next screen and press send there, and we’ll check stock and reply {shop.samples.replyTime} with your total{draft.fulfilment === 'delivery' && ', delivery fee included'}. {draft.payment === 'cash' ? 'Bring your cash after that.' : `${draft.payment ? 'You' : 'If you pay online, you'} then have ${shop.payWithinMinutes} minutes to pay.`}</p>
           <p className="fine">You’ll be chatting with <a href={shop.facebookUrl} target="_blank" rel="noreferrer">our Facebook page</a>. Contact us about any concern. No returns for a change of mind.</p>
         </div>
