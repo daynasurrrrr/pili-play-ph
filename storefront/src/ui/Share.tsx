@@ -5,7 +5,7 @@ import { Icon, type IconName } from './icons'
 
 const enc = encodeURIComponent
 /** Each toy has a small page of its own at this address, so the preview in a chat shows that toy. Built by scripts/prerender.mjs. */
-export const shareUrl = (id: string) => `${import.meta.env.VITE_SITE_URL}#/toy/${id}`
+export const shareUrl = (id: string) => `${location.origin}${location.pathname}#/toy/${id}`
 export const shareLinks = (url: string, text: string) => ({
   facebook: `https://www.facebook.com/sharer/sharer.php?u=${enc(url)}`,
   messenger: `fb-messenger://share/?link=${enc(url)}`,
@@ -64,3 +64,4 @@ export function Share({ toy }: { toy: Product }) {
     </div>
   )
 }
+

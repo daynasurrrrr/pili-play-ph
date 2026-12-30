@@ -16,10 +16,12 @@ export function orderMessage(order: Order): string {
     ...order.lines.map(
       (l) => `${l.qty} x ${l.name}${l.variant ? ` (${l.variant})` : ''} - ${peso(l.price * l.qty)}`,
     ),
-    `Items total: ${peso(order.subtotal)}`,
+    `Subtotal before delivery: ${peso(order.subtotal)}`,
     '',
     `${delivery ? 'Deliver on' : 'Pick up'}: ${dayLabel(order.day)}`,
-    ...(delivery ? [`Address: ${order.address}`, 'Delivery fee: to be confirmed'] : []),
+    ...(delivery ? [`Address: ${order.address}`,
+      ...(order.mapLink ? [`Map: ${order.mapLink}`] : []),
+      ...(order.landmark ? [`Landmark: ${order.landmark}`] : []), 'Delivery fee: to be confirmed'] : []),
     `Payment: ${payment}`,
     ...(order.note ? [`Note: ${order.note}`] : []),
   ].join('\n')

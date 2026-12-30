@@ -9,7 +9,7 @@ const contact: { icon: IconName; text: string; href?: string }[] = [
   { icon: 'pin', text: shop.address, href: shop.mapUrl },
   { icon: 'clock', text: `Pick up until ${clock(shop.pickupCutoffHour)}` },
   { icon: 'messenger', text: 'Messenger', href: shop.messengerUrl },
-  { icon: 'phone', text: shop.phone, href: `tel:${shop.phone.replace(/\s/g, '')}` },
+
   { icon: 'mail', text: shop.email, href: `mailto:${shop.email}` },
 ]
 const out = (href: string) => (href.startsWith('http') ? { href, target: '_blank', rel: 'noreferrer' } : { href })
@@ -69,3 +69,4 @@ function Copyright() {
     </p>
   )
 }
+

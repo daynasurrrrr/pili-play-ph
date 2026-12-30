@@ -204,7 +204,7 @@ export const originalArtwork: Product[] = [
 /** What one of this toy costs, in the design or size chosen. null while the shop hasn't set a price. */
 export const priceOf = (p: Product, variantId?: string) => p.variants ? (p.variants.find((v) => v.id === variantId)?.price ?? null) : p.price
 /** True when some sizes cost more, so the card says "From". */
-export const pricesVary = (p: Product) => !!p.variants?.some((v) => v.price !== undefined && v.price !== p.price)
+export const pricesVary = (p: Product) => !!p.variants?.some((v) => v.price != null && v.price !== p.price)
 
 export let products: Product[] = []
 export let catalogStatus = 'loading'

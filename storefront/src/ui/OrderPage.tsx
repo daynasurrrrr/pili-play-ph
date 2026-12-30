@@ -8,14 +8,14 @@ import { createOrder, saveOrder } from '../lib/orders'
 import { useLatestOrder } from '../lib/latest'
 import { afterPress } from '../lib/press'
 import { go } from '../lib/router'
-import { clock, dayLabel, dayOptions, fieldError, normalisePhone, paymentOptions, validate } from '../lib/rules'
+import { shopNow, clock, dayLabel, dayOptions, fieldError, normalisePhone, paymentOptions, validate } from '../lib/rules'
 import type { OrderDraft } from '../lib/types'
 import { BasketLines } from './BasketLines'
 import { PageTitle, Price } from './bits'
 
 const DRAFT = 'pili.draft'
 const REPLACES = 'pili.replaces'
-const blank: OrderDraft = { name: '', phone: '', fulfilment: 'pickup', day: '', address: '', payment: '', note: '' }
+const blank: OrderDraft = { name: '', phone: '', fulfilment: 'pickup', day: '', address: '', mapLink: '', landmark: '', payment: '', note: '' }
 
 function loadDraft(): OrderDraft {
   try {
@@ -81,7 +81,7 @@ export function OrderPage() {
   }
   // Leaving a field empty is not a mistake yet; Send points those out.
   const check = (field: keyof OrderDraft) => {
-    if (!draft[field].trim()) return
+    if (!draft[field]?.trim()) return
     afterPress(() => {
       const message = fieldError(field, latest.current, new Date())
       setErrors((e) => { const { [field]: _, ...rest } = e; return message ? { ...rest, [field]: message } : rest })
@@ -104,6 +104,8 @@ export function OrderPage() {
       return
     }
     const order = { ...createOrder(draft, lines.map(({ productId, variantId, name, variant, qty, price }) => ({ productId, variantId, name, variant, qty, price })), at), replaces }
+    const local = shopNow(at)
+    if (draft.day===local.day && requestedTime <= [local.hour,local.minute].map(n=>String(n).padStart(2,'0')).join(':')) {setSendError('Choose a later time in Cebu.');return}
     if (!requestedTime || (draft.fulfilment==='pickup' && requestedTime>'20:00') || (draft.fulfilment==='delivery' && requestedTime>'21:00')) { setSendError('Choose a preferred time before the shop cut-off.'); return }
     if (siteKey && !token) { setSendError('Complete verification first.'); return }
     const fingerprint=JSON.stringify({draft,lines,requestedTime})
@@ -156,7 +158,7 @@ export function OrderPage() {
       {replaces && <p className="changing">You’re changing order {replaces}. <button type="button" className="link" onClick={() => { setReplaces(null); setReplacing(undefined) }}>Make a new order instead</button></p>}
       <section className="order-summary" aria-label="Your toys">
         <BasketLines />
-        <p className="total"><span>Toys</span><b><Price of={total} /></b></p>
+        <p className="total"><span>Subtotal before delivery</span><b><Price of={total} /></b></p>
         {draft.fulfilment === 'delivery' && <p className="total fee"><span>Delivery fee</span><span>{shop.samples.deliveryFee}</span></p>}
         <dl aria-hidden="true">
           {[
@@ -193,7 +195,7 @@ export function OrderPage() {
               </label>
             ))}
           </div>
-          {draft.fulfilment === 'pickup' && <p className="hint">{shop.address}, until {clock(shop.pickupCutoffHour)}. <a href={shop.mapUrl} target="_blank" rel="noreferrer">Map</a></p>}
+          {draft.fulfilment === 'pickup' && <p className="hint">{shop.address}, until {clock(shop.pickupCutoffHour)}. We’ll send the pickup pin privately after confirmation.</p>}
           {draft.fulfilment === 'delivery' && <p className="hint">Delivery: {shop.samples.deliveryAreas}. We confirm the exact fee before you pay.</p>}
         </fieldset>
 
@@ -202,6 +204,10 @@ export function OrderPage() {
             <label htmlFor="address">Delivery address</label>
             <textarea id="address" rows={3} autoComplete="street-address" {...props('address')} onChange={(e) => set({ address: e.target.value })} />
             {error('address')}
+            <label htmlFor="maps">Google Maps link (optional)</label>
+            <input id="maps" type="url" value={draft.mapLink ?? ''} onChange={e=>set({mapLink:e.target.value})}/>
+            <label htmlFor="landmark">Nearest landmark (optional)</label>
+            <input id="landmark" value={draft.landmark ?? ''} onChange={e=>set({landmark:e.target.value})}/>
           </div>
         )}
 
@@ -230,6 +236,8 @@ export function OrderPage() {
             ))}
           </div>
           {error('payment')}
+          <p className="hint">{draft.payment==='cash' ? 'Pay at pickup by 8 PM today. No overnight holds.' : 'Please pay within 30 minutes after we confirm your total. Unpaid reservations will be released after that.'}</p>
+          <p className="hint">Double-check your toys, designs and quantities. You cover delivery. No COD. No returns or exchanges for a change of mind.</p>
         </fieldset>
 
         <div className="field">

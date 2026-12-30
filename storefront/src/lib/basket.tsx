@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import {track} from './catalog'
 import { findProduct, priceOf } from '../config/products'
 import type { BasketLine, OrderLine, TileArt } from './types'
 
@@ -54,12 +55,18 @@ export function BasketProvider({ children }: { children: ReactNode }) {
       count: lines.reduce((n, l) => n + l.qty, 0),
       total: lines.reduce((n, l) => n + l.qty * l.price, 0),
       qtyOf: (p, v) => raw.find((l) => same(l, p, v))?.qty ?? 0,
-      setQty: (p, v, qty) =>
+      setQty: (p, v, qty) => {
+        const toy=findProduct(p)
+        const limit=toy?.variants?.find(x=>x.id===v)?.limit??toy?.limit
+        if(qty>(raw.find(l=>same(l,p,v))?.qty??0)){
+          if(!toy || priceOf(toy,v)==null || (limit!=null && qty>limit)){window.alert('That quantity is unavailable.');return}
+          track(p,'add')
+        }
         setRaw((ls) => {
           const q = Math.min(MAX, qty)
           if (q < 1) return ls.filter((l) => !same(l, p, v))
           return ls.some((l) => same(l, p, v)) ? ls.map((l) => (same(l, p, v) ? { ...l, qty: q } : l)) : [...ls, { productId: p, variantId: v, qty: q }]
-        }),
+        })},
       replace: setRaw,
     }
   }, [raw])
@@ -71,3 +78,4 @@ export const useBasket = () => {
   if (!b) throw new Error('useBasket needs BasketProvider')
   return b
 }
+

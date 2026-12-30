@@ -38,9 +38,9 @@ export function Hero() {
     <section className="hero">
       <div className="hero-copy">
         <h1>Pili na!</h1>
-        <p className="sells">Wooden toys, puzzles and art supplies{lowestPrice() !== null && <> from <Price of={lowestPrice()!} /></>}</p>
-        <p>Pick up in {shop.city}, or we’ll send them to you.</p>
-        <p className="go"><a className="button" href="#shop">Shop toys</a> <a className="link" href="#how-to-order">How to order</a></p>
+        <p className="sells">Little hands. Big ideas.<br/>Educational toys, puzzles and creative activities{lowestPrice() !== null && <> from <Price of={lowestPrice()!} /></>}</p>
+        <p>Pick up in {shop.city} or ask about same-day local delivery.</p>
+        <p className="go"><a className="button" href="#shop" onClick={()=>window.dispatchEvent(new Event("available"))}>Shop available toys</a> <a className="link" href="#batch2">Batch 2 sneak peek</a></p>
       </div>
       <svg className="blocks" viewBox="-6 0 460 480">
         <defs>{blocks.map((b) => <clipPath key={b.id} id={`in-${b.kind}`}><path d={b.clip} /></clipPath>)}</defs>
@@ -70,3 +70,4 @@ export function Hero() {
     </section>
   )
 }
+

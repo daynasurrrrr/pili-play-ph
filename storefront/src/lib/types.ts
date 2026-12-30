@@ -10,6 +10,7 @@ export interface Cut { src: string; at: Partial<Record<'left' | 'right' | 'top' 
 export interface TileArt { bg: 'red' | 'yellow' | 'teal' | 'navy'; cuts: Cut[]; photo?: string; alt: string }
 
 export interface Variant {
+  stock?:string; code?:string; limit?:number
   id: string
   name: string
   detail?: string
@@ -21,8 +22,10 @@ export interface Variant {
 }
 
 export interface Product {
+  dbId?:string; code?:string; group?:string; skills?:string[]; materials?:string; demo?:string; badge?:string; limit?:number
   dbVariantId?: string
   preview?: boolean
+  minMonths?: number
   id: string
   name: string
   /** Pesos. null means the shop has not posted a price yet. */
@@ -55,6 +58,8 @@ export interface OrderDraft {
   /** YYYY-MM-DD in the shop's time zone, or '' while nothing is chosen. */
   day: string
   address: string
+  landmark?: string
+  mapLink?: string
   payment: PaymentId | ''
   note: string
 }

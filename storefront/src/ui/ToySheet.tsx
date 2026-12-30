@@ -1,4 +1,7 @@
+import {budget,inRange} from '../lib/browse'
+import {track} from '../lib/catalog'
 import { useLayoutEffect, useRef, useState } from 'react'
+import { useFilter } from '../lib/filter'
 import { priceOf } from '../config/products'
 import { useBasket } from '../lib/basket'
 import { flyToBasket } from '../lib/fly'
@@ -13,7 +16,13 @@ export function ToySheet({ toy }: { toy: Product }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const slides = useRef<HTMLDivElement>(null)
   const title = useRef<HTMLHeadingElement>(null)
-  const [variantId, setVariantId] = useState(() => (toy.variants?.find((v) => qtyOf(toy.id, v.id) > 0) ?? toy.variants?.[0])?.id)
+  const filter = useFilter()
+  useLayoutEffect(()=>{track(toy.id,'view')},[toy.id])
+  const [variantId, setVariantId] = useState(() => {
+    const cheapest = toy.variants?.filter(v=>v.price!=null&&inRange(v.price,budget)).sort((a,b)=>a.price!-b.price!)[0]??toy.variants?.find(v=>v.price===toy.price)
+    const saved = toy.variants?.find(v=>v.price!=null && qtyOf(toy.id,v.id)>0)
+    return ((budget||filter==='budget' ? cheapest : saved) ?? cheapest ?? toy.variants?.[0])?.id
+  })
   const [slide, setSlide] = useState(0)
   const variant = toy.variants?.find((v) => v.id === variantId)
   const art = variant?.tile ?? toy.tile
@@ -66,7 +75,7 @@ export function ToySheet({ toy }: { toy: Product }) {
         </div>
         <div className="sheet-text">
           <h2 id="toy-name" tabIndex={-1} ref={title}>{toy.name}</h2>
-          <p className="price big">{price === null ? 'Ask for price' : <Price of={price} />}{toy.age && <span>Ages {toy.age}</span>}</p>
+          <p className="price big">{price === null ? toy.preview ? 'Coming soon · Expected January 2027' : (variant?.stock??toy.facts) : <Price of={price} />}{toy.age && <span>Ages {toy.age}</span>}</p>
           {toy.safety && <p className="safety">{toy.safety}</p>}
           {toy.variants && (
             <fieldset className="variants">
@@ -76,7 +85,7 @@ export function ToySheet({ toy }: { toy: Product }) {
                   <label key={v.id}>
                     <input type="radio" name="variant" checked={v.id === variantId} onChange={() => { setVariantId(v.id); show(0) }} />
                     <img src={photoUrl(v.pick, 's')} alt="" loading="lazy" />
-                    <span>{v.name}{/^\d/.test(v.detail ?? '') && <small>{v.detail}</small>}{qtyOf(toy.id, v.id) > 0 && <small className="in">In basket</small>}{v.price === null && <small>Unavailable</small>}</span>
+                    <span>{v.name}{v.price!=null && <small>₱{v.price} · {v.stock}</small>}{/^\d/.test(v.detail ?? '') && <small>{v.detail}</small>}{qtyOf(toy.id, v.id) > 0 && <small className="in">In basket</small>}{v.price === null && <small>{v.stock}</small>}</span>
                   </label>
                 ))}
               </div>
@@ -84,11 +93,16 @@ export function ToySheet({ toy }: { toy: Product }) {
             </fieldset>
           )}
           <p className="blurb">{toy.blurb}</p>
+          {toy.code && <p>Product code · {toy.code} {variant?.code && ' / '+variant.code}</p>}
+          {toy.materials && <p>{toy.materials}</p>}
+          {!!toy.skills?.length && <><h3>Skills to practice</h3><ul className="includes">{toy.skills.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
+          {toy.demo && <p><a className="link" href={toy.demo} target="_blank" rel="noreferrer">Watch demo</a></p>}
+          <p><a className="link" onClick={()=>track(toy.id,'interest')} href={messengerLink(`Hi! Can you tell me about ${toy.name} ${variant?.name??''}?`)} target="_blank" rel="noreferrer">Ask about this toy</a></p>
           {toy.includes.length > 0 && <><h3>In the box</h3><ul className="includes">{toy.includes.map((x) => <li key={x}>{x}</li>)}</ul></>}
           <Share toy={toy} />
           <div className="sheet-buy">
             {price === null ? (
-              <a className="button" href={messengerLink(`Hi! Is this available: ${toy.name}?`)} target="_blank" rel="noreferrer">Ask on Messenger</a>
+              <a className="button" href={messengerLink(`Hi! Please notify me when ${toy.name} ${variant?.name??""} becomes available.`)} target="_blank" rel="noreferrer">{toy.preview ? 'I’m interested' : 'Ask about restock'}</a>
             ) : (
               <>
                 <AddOrStep key={variant?.id} qty={qty} label={[toy.name, variant?.name].filter(Boolean).join(', ')} price={price} onChange={change}>Add to basket</AddOrStep>
