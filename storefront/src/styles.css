@@ -602,3 +602,24 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--teal); ou
 .card .facts[data-stock=Sold]{color:#a73126}
 .card .facts[data-stock=Coming]{color:#22549a}
 @media(max-width:600px){.find-toys{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.75rem;font-size:.92rem}.find-toys label:nth-child(2),.find-toys input[type=search]{grid-column:1/-1}.find-toys select{width:100%;padding:.55rem}.hero .go a{white-space:normal}}
+
+/* Keep catalog thumbnails compact even when filters leave a single result. */
+@media (min-width: 900px) {
+  .grid { grid-template-columns: repeat(3, minmax(0, 16rem)); }
+  .grid .card.wide { grid-column: span 1; }
+  .grid .card.wide .card-art { flex: none; }
+  .grid .card.wide .tile { aspect-ratio: 1; }
+  .grid .card .card-text {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+  }
+  .grid .card .card-text > :last-child {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+    margin-top: .6rem;
+  }
+}
+@media (min-width: 1024px) {
+  .grid { grid-template-columns: repeat(4, minmax(0, 16rem)); }
+}
