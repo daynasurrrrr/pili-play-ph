@@ -288,7 +288,7 @@ async function loadAdmin() {
 }
 
 function dashboardPage() {
-  const orderTotal = state.orders.reduce((sum, order) => sum + Number(order.subtotal || 0), 0)
+  const orderTotal = state.orders.filter(o=>o.status!=='cancelled').reduce((sum, order) => sum + Number(order.subtotal || 0), 0)
   const completed = state.orders.filter((order) => order.status === 'completed')
   const salesToday = completed.filter((order) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(order.updated_at)) === today)
     .reduce((sum, order) => sum + order.subtotal - order.discount, 0)
@@ -300,7 +300,7 @@ function dashboardPage() {
   const low = state.adminProducts.filter((product) => ['in_stock', 'coming_soon'].includes(product.status)).flatMap((product) => product.product_variants || []).flatMap((variant) => variant.inventory || []).filter((item) => item.stock_on_hand - item.reserved > 0 && item.stock_on_hand - item.reserved <= 2).length
   return `<header class="admin-heading"><div><p class="eyebrow">Your shop, at a glance</p><h1>Welcome back, Faye.</h1></div><button class="button outline" data-action="refresh-admin">Refresh</button></header>
     <details class="admin-panel"><summary>Shop activity · all-time clicks</summary><div class="table-wrap"><table class="data-table"><thead><tr><th>Toy</th><th>Views</th><th>Basket increases</th><th>Messenger orders clicked</th><th>Inquiries clicked</th></tr></thead><tbody>${state.adminProducts.map(p=>`<tr><td>${esc(p.name)}</td>${['view','add','message','interest'].map(e=>`<td>${state.counts?.find(c=>c.product_id===p.id && c.event===e)?.hits||0}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>
-    <div class="metric-grid"><article><span>Products</span><strong>${state.adminProducts.filter((product) => product.status === 'in_stock').length}</strong></article><article><span>Pending requests</span><strong>${pending}</strong></article><article><span>Units reserved</span><strong>${reserved}</strong></article><article><span>Expired holds · release</span><strong>${expired}</strong></article><article><span>Low stock options</span><strong>${low}</strong></article><article><span>Sales today</span><strong>${peso(salesToday)}</strong></article><article><span>Sales this month</span><strong>${peso(salesMonth)}</strong></article><article><span>Order requests</span><strong>${state.orders.length}</strong></article><article><span>All request subtotals</span><strong>${peso(orderTotal)}</strong></article></div>
+    <div class="metric-grid"><article><span>Products</span><strong>${state.adminProducts.filter((product) => product.status === 'in_stock').length}</strong></article><article><span>Pending requests</span><strong>${pending}</strong></article><article><span>Units reserved</span><strong>${reserved}</strong></article><article><span>Expired holds · release</span><strong>${expired}</strong></article><article><span>Low stock options</span><strong>${low}</strong></article><article><span>Sales today</span><strong>${peso(salesToday)}</strong></article><article><span>Sales this month</span><strong>${peso(salesMonth)}</strong></article><article><span>Order requests</span><strong>${state.orders.filter(o=>o.status!=='cancelled').length}</strong></article><article><span>Non-cancelled subtotals</span><strong>${peso(orderTotal)}</strong></article></div>
     <section class="admin-panel"><div class="panel-title"><div><p class="eyebrow">Needs your attention</p><h2>Incoming requests</h2></div><button class="text-button" data-admin-tab="orders">See all orders →</button></div>
     ${pending ? `<div class="table-wrap">${ordersTable(state.orders.filter((order) => order.status === 'request_submitted').slice(0, 5), true)}</div>` : '<p class="empty-admin">Nothing waiting for confirmation right now.</p>'}</section>
     <p class="setup-reminder">Stock and prices stay hidden from customers until you publish the product. Only confirm an order after checking its options and total.</p>`
@@ -333,10 +333,29 @@ function ordersTable(orders, compact = false) {
   return `<table class="data-table"><thead><tr><th>Order</th><th>Customer</th><th>Items</th><th>Subtotal</th><th>Status</th>${compact ? '' : '<th>Next step</th>'}</tr></thead><tbody>${orders.map((order) => `<tr><td><strong>${esc(order.order_code)}</strong><small>${order.hold_expires_at ? `${new Date(order.hold_expires_at) <= new Date() ? 'EXPIRED · release' : 'Hold until'} ${phDateTime(order.hold_expires_at)}` : phDateTime(order.created_at)}</small></td><td>${esc(order.customer_name)}<small>${esc(order.phone)}</small></td><td>${order.lines?.reduce((sum, line) => sum + line.quantity, 0) ?? 0} items</td><td>${peso(order.subtotal)}</td><td><span class="status-tag ${esc(order.status)}">${esc(statusLabel(order.status))}</span></td>${compact ? '' : `<td><button class="button small outline" data-action="order-detail" data-id="${esc(order.id)}">Review</button></td>`}</tr>`).join('')}</tbody></table>`
 }
 
+const reasons = ["Customer changed their mind","No response / Ghost buyer","Payment deadline expired","Duplicate order","Fake order","Test / Dummy order","Out of stock","Others"]
+const folders = ['Pending','Reserved','Paid','Completed','Cancelled','Archived','Trash']
+function folder(o) {
+  return o.cleanup_folder || ({ request_submitted:'Pending', awaiting_payment:'Reserved', cash_due_at_pickup:'Reserved', paid:'Paid', for_pickup:'Paid', completed:'Completed', cancelled:'Cancelled' })[o.status]
+}
+function cleanupButtons(f, id='') {
+  const ops = {Cancelled:['Archive','Trash'], Archived:['Restore','Trash'], Trash:['Restore','Delete']}[f] || []
+  return ops.map(op => `<button type="button" class="button small outline" data-action="cleanup" data-op="${op}" data-id="${esc(id)}">${({Trash:'Move to Trash',Delete:'Delete permanently'})[op] || op}</button>`).join('')
+}
 function ordersPage() {
+  const f = state.folder || 'Pending'
+  const rows = state.orders.filter(o=>folder(o)===f)
+  const bulk = cleanupButtons(f)
   return `<header class="admin-heading"><div><p class="eyebrow">Messenger requests</p><h1>Orders</h1></div><button class="button outline" data-action="release-expired">Release expired holds</button></header>
     <div class="admin-panel"><p class="panel-note">An incoming request is not confirmed. Confirm availability, set the delivery fee and final total to start a reservation.</p>
-    ${state.orders.length ? `<div class="table-wrap">${ordersTable(state.orders)}</div>` : '<p class="empty-admin">No order requests yet.</p>'}</div>`
+    <div class="button-row wrap" style="display:flex;flex-wrap:wrap">${folders.map(t=>`<button class="button small ${t===f?'':'outline'}" aria-pressed="${t===f}" data-action="folder" data-id="${t}">${t} (${state.orders.filter(o=>folder(o)===t).length})</button>`).join('')}</div>
+    ${bulk && rows.length ? `<p>Select up to 100 cancelled orders. Restore returns them to Cancelled.</p><div class="button-row wrap"><button class="text-button" data-action="select-orders">Select all / clear</button>${bulk}</div>` : ''}
+    ${rows.map(o=>`<article style="border-top:1px solid #ddd;padding:16px 0;margin-top:12px;overflow-wrap:anywhere">
+      <label>${bulk?`<input style="width:22px;height:22px" type="checkbox" data-clean-id="${esc(o.id)}">` : ''} <strong>${esc(o.order_code)}</strong></label>
+      <p>${esc(o.customer_name)} · ${peso(o.subtotal)} · ${o.lines.reduce((n,l)=>n+l.quantity,0)} items<br>${esc(statusLabel(o.status))} · ${phDateTime(o.created_at)}
+      ${o.hold_expires_at ? '<br>'+(new Date(o.hold_expires_at)<=new Date()?'Expired · release ':'Hold until ')+phDateTime(o.hold_expires_at):''}
+      ${o.cancellation_reason?'<br>'+esc(o.cancellation_reason):''}</p>
+      <button class="button small outline" data-action="order-detail" data-id="${esc(o.id)}">Review</button></article>`).join('') || '<p>No orders here.</p>'}</div>`
 }
 
 function reportsPage() {
@@ -454,9 +473,11 @@ function orderDetail(order) {
       ${canExtend ? `<button class="button small outline" data-action="extend-hold" data-id="${esc(order.id)}">Extend reservation</button>` : ''}
       ${canDispatch ? `<button class="button small" data-action="dispatch" data-id="${esc(order.id)}">Mark for pickup / dispatch</button>` : ''}
       ${canComplete ? `<button class="button small" data-action="complete-order" data-id="${esc(order.id)}">Mark completed</button>` : ''}
-      ${!['completed', 'cancelled'].includes(order.status) ? `<button class="button small outline" data-action="cancel-order" data-id="${esc(order.id)}">Cancel & release stock</button>` : ''}
+      ${order.status==='completed'?'':`<label style="width:100%">Cancellation reason
+        <select id="cancel-reason" style="width:100%;padding:10px"><option value="">Choose a reason</option>${reasons.map(r=>`<option ${order.cancellation_reason===r?'selected':''}>${esc(r)}</option>`).join('')}</select></label>
+        <button class="button small outline" data-action="cleanup" data-op="${order.status==='cancelled'?'Reason':'Cancel'}" data-id="${esc(order.id)}">${order.status==='cancelled'?'Save reason':'Cancel & release stock'}</button>${cleanupButtons(folder(order),order.id)}`}
       ${!isRequest && order.status !== 'cancelled' ? `<button class="button small outline" data-action="copy-confirmation" data-id="${esc(order.id)}">Copy confirmation</button>` : ''}
-    </div><textarea class="sr" data-confirmation="${esc(order.id)}">${esc(msg)}</textarea>
+    </div>${order.status==='cancelled'?'':`<textarea hidden data-confirmation="${esc(order.id)}">${esc(msg)}</textarea>`}
     ${order.note ? `<p class="order-note"><strong>Customer note:</strong> ${esc(order.note)}</p>` : ''}</section></div>`
 }
 
@@ -532,6 +553,7 @@ document.addEventListener('click', async (event) => {
   }
   if (button.dataset.adminTab) {
     state.adminTab = button.dataset.adminTab
+    if (state.adminTab==='orders') state.folder='Pending'
     state.error = ''
     render()
     return
@@ -586,6 +608,29 @@ document.addEventListener('click', async (event) => {
     rows.insertAdjacentHTML('beforeend', variantEditor({ name: '', variant_code: '', price: '', detail: '', stock_on_hand: 0, purchase_cost_yuan: 0, yuan_to_peso: 0 }, { stock_on_hand: 0, purchase_cost_yuan: 0, yuan_to_peso: 0 }, rows.children.length))
   } else if (action === 'remove-variant') {
     if (document.querySelectorAll('.variant-row').length > 1) button.closest('.variant-row').remove()
+  } else if (action === 'folder') {
+    state.folder=id
+    render()
+  } else if (action === 'select-orders') {
+    const boxes=[...document.querySelectorAll('[data-clean-id]')].slice(0,100)
+    const check= !boxes.every(b=>b.checked)
+    boxes.forEach(b=>{ b.checked=check })
+  } else if (action === 'cleanup') {
+    const op=button.dataset.op
+    const ids=id?[id]:[...document.querySelectorAll('[data-clean-id]:checked')].map(b=>b.dataset.cleanId)
+    if (!ids.length || ids.length>100) return alert('Select 1 to 100 orders first.')
+    const reason=document.querySelector('#cancel-reason')?.value || null
+    if (['Cancel','Reason'].includes(op) && !reason) return alert('Choose a cancellation reason first.')
+    const codes=state.orders.filter(o=>ids.includes(o.id)).map(o=>o.order_code)
+    const promptText={Delete:'Permanently delete? This cannot be undone.',Trash:'Move to Trash?',Cancel:'Cancel and release any reserved stock? This does not refund payments.',Restore:'Restore to Cancelled without reserving stock?',Archive:'Archive these orders?'}[op]
+    if (promptText && !window.confirm(promptText+'\n'+ids.length+' order(s) · '+codes.slice(0,5).join(', ')+(ids.length>5?' …':''))) return
+    button.disabled=true
+    try {
+      await api.cleanup(ids,op,reason)
+      document.querySelector('.modal-backdrop')?.remove()
+      state.folder=({Cancel:'Cancelled',Restore:'Cancelled',Archive:'Archived',Trash:'Trash'})[op] || state.folder
+      await loadAdmin()
+    } catch(error) { alert(error.message) } finally { button.disabled=false }
   } else if (action === 'order-detail') {
     const order = state.orders.find((item) => item.id === id)
     if (order) showModal(orderDetail(order))
@@ -625,8 +670,8 @@ document.addEventListener('click', async (event) => {
         await loadAdmin()
       } catch (error) { state.error = error.message; modalError(error.message) }
     }
-  } else if (action === 'mark-paid' || action === 'dispatch' || action === 'complete-order' || action === 'cancel-order') {
-    const status = { 'mark-paid': 'paid', dispatch: 'for_pickup', 'complete-order': 'completed', 'cancel-order': 'cancelled' }[action]
+  } else if (action === 'mark-paid' || action === 'dispatch' || action === 'complete-order') {
+    const status = { 'mark-paid': 'paid', dispatch: 'for_pickup', 'complete-order': 'completed' }[action]
     try {
       await api.setOrderStatus(id, status)
       document.querySelector('.modal-backdrop')?.remove()
