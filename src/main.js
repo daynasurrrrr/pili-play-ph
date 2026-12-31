@@ -443,30 +443,37 @@ function orderDetail(order) {
   const canDispatch = order.status === 'paid'
   const canComplete = ['paid', 'for_pickup'].includes(order.status)
   const canExtend = ['awaiting_payment', 'cash_due_at_pickup'].includes(order.status)
-  const lines = order.lines.map((line) => `${line.quantity} × ${line.product_name} · ${line.variant_name} — ${peso(line.quantity * line.unit_price)}`).join('\n')
+  const method = {cash:'Cash upon pickup',maribank:'MariBank transfer',bank:'Bank transfer'}[order.payment_method]
+  const schedule = order.requested_date + (order.requested_time ? ' · ' + order.requested_time : '')
   const msg = [
-    `Pili Play PH — order confirmation ${order.order_code}`,
-    `Customer: ${order.customer_name}`,
-    `Order date: ${phDateTime(order.created_at)}`,
-    `Quantity: ${order.lines.reduce((n,l)=>n+l.quantity,0)}`,
-    `Schedule: ${order.requested_date}${order.requested_time ? ` · ${order.requested_time}` : ''}`,
-    `Fulfillment: ${order.fulfillment}`,
+    '🧩PILI PLAY PH | ORDER CONFIRMATION',
     '',
-    lines,
-    `Subtotal after discount: ${peso(order.subtotal-order.discount)}`,
-    `Delivery fee: ${pendingFee ? 'To be quoted' : peso(order.delivery_fee || 0)}`,
-    `Discount: ${peso(order.discount)}`,
-    `Total amount due: ${due}`,
-    `Payment: ${({cash:'Cash',maribank:'MariBank',bank:'Bank transfer'})[order.payment_method]} · ${paid ? 'Paid' : statusLabel(order.status)}`,
-    ['paid', 'for_pickup', 'completed'].includes(order.status) ? `Amount paid: ${peso(order.paid_amount)}\nRemaining due: ${peso(Math.max(0, total - order.paid_amount))}` : '',
-    !paid && order.payment_deadline ? `Payment deadline: ${phDateTime(order.payment_deadline)}` : '',
-    'Thank you for supporting our little business!',
-  ].filter(Boolean).join('\n')
+    'Order No.: ' + order.order_code,
+    'Customer Name: ' + order.customer_name.replace(/[\r\n]+/g,' '),
+    'Order Date: ' + phDateTime(order.created_at),
+    'Quantity: ' + order.lines.reduce((n,l)=>n+Number(l.quantity),0),
+    '',
+    'Subtotal: ' + peso(order.subtotal),
+    ...(order.discount > 0 ? ['Discount: −' + peso(order.discount)] : []),
+    'Delivery Fee (if applicable): ' + (pendingFee ? 'To be confirmed' : peso(order.delivery_fee || 0)),
+    'Total Amount Due: ' + due,
+    '',
+    'Payment Method: ' + method,
+    'Payment Status: ' + (paid ? 'Paid' : order.status === 'cash_due_at_pickup' ? 'Due at pickup' : 'Awaiting payment'),
+    'Pickup/Delivery Schedule: ' + (order.fulfillment === 'pickup' ? 'Pickup' : 'Delivery') + ' · ' + schedule,
+    '',
+    'Thank you for supporting our little business! 💛',
+  ].join('\n')
   return `<div class="modal-backdrop" data-action="close-modal"><section class="editor-modal order-modal" role="dialog" aria-modal="true" aria-labelledby="order-title">
     <header><div><p class="eyebrow">${esc(statusLabel(order.status))}</p><h2 id="order-title">${esc(order.order_code)}</h2></div><button class="icon-button" data-action="close-modal">×</button></header>
     <div class="order-customer"><strong>${esc(order.customer_name)}</strong><a href="tel:${esc(order.phone)}">${esc(order.phone)}</a><p>${esc(order.fulfillment)} · ${esc(order.requested_date)} ${esc(order.requested_time)}</p>${order.delivery_address ? `<p>${esc(order.delivery_address)} ${esc(order.landmark)}</p>` : ''}${safeHttps(order.map_link) ? `<a href="${esc(safeHttps(order.map_link))}" target="_blank" rel="noopener noreferrer">Open map</a>` : ''}</div>
     <ul class="order-detail-lines">${order.lines.map((line) => `<li><span>${line.quantity} × ${esc(line.product_name)} · ${esc(line.variant_name)}</span><strong>${peso(line.quantity * line.unit_price)}</strong></li>`).join('')}</ul>
     <div class="seller-totals"><span>Subtotal <strong>${peso(order.subtotal)}</strong></span><span>Delivery fee <strong>${pendingFee ? 'Pending quote' : peso(order.delivery_fee || 0)}</strong></span><span>Discount <strong>${peso(order.discount)}</strong></span><span>Total due <strong>${due}</strong></span></div>
+    ${!isRequest && order.status !== 'cancelled' ? `<section style="margin:16px 0">
+      <strong>Order confirmation</strong>
+      <div data-confirmation="${esc(order.id)}" style="white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;font:400 16px/1.45 system-ui;background:#edf5f3;padding:14px;border-radius:14px;margin:10px 0">${esc(msg)}</div>
+      <button type="button" class="button small" data-action="copy-confirmation" data-id="${esc(order.id)}">Copy confirmation</button>
+    </section>` : ''}
     ${isRequest ? `<form id="confirm-form" data-id="${esc(order.id)}" class="confirm-form"><label>Delivery fee (₱)${order.fulfillment === 'pickup' ? '<small>Pickup is ₱0.</small>' : ''}<input type="number" name="delivery_fee" min="0" step="1" ${order.fulfillment === 'pickup' ? 'value="0" readonly' : 'required'}></label><label>Discount (₱)<small>For a torn box, deduct ₱1–₱3 as agreed. Disclose missing parts separately before confirming.</small><input type="number" name="discount" min="0" max="${order.subtotal}" value="0" required></label><button class="button full">Confirm & reserve stock</button></form>` : ''}
     <div class="button-row wrap">
       ${canPay ? `<button class="button small" data-action="mark-paid" data-id="${esc(order.id)}">Mark paid</button>` : ''}
@@ -476,8 +483,7 @@ function orderDetail(order) {
       ${order.status==='completed'?'':`<label style="width:100%">Cancellation reason
         <select id="cancel-reason" style="width:100%;padding:10px"><option value="">Choose a reason</option>${reasons.map(r=>`<option ${order.cancellation_reason===r?'selected':''}>${esc(r)}</option>`).join('')}</select></label>
         <button class="button small outline" data-action="cleanup" data-op="${order.status==='cancelled'?'Reason':'Cancel'}" data-id="${esc(order.id)}">${order.status==='cancelled'?'Save reason':'Cancel & release stock'}</button>${cleanupButtons(folder(order),order.id)}`}
-      ${!isRequest && order.status !== 'cancelled' ? `<button class="button small outline" data-action="copy-confirmation" data-id="${esc(order.id)}">Copy confirmation</button>` : ''}
-    </div>${order.status==='cancelled'?'':`<textarea hidden data-confirmation="${esc(order.id)}">${esc(msg)}</textarea>`}
+    </div>
     ${order.note ? `<p class="order-note"><strong>Customer note:</strong> ${esc(order.note)}</p>` : ''}</section></div>`
 }
 
@@ -678,7 +684,7 @@ document.addEventListener('click', async (event) => {
       await loadAdmin()
     } catch (error) { state.error = error.message; modalError(error.message) }
   } else if (action === 'copy-confirmation') {
-    const text = document.querySelector(`[data-confirmation="${CSS.escape(id)}"]`)?.value
+    const text = document.querySelector(`[data-confirmation="${CSS.escape(id)}"]`)?.textContent
     if (text) {
       try { await copyText(text); button.textContent = 'Copied' } catch (error) { state.error = error.message; modalError(error.message) }
     }
