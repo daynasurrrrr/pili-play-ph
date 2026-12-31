@@ -206,6 +206,9 @@ export const api = {
     await request(`/rest/v1/products?id=eq.${row.id}`, { method: 'PATCH', body: { status: publishStatus } })
     return row
   },
+  cleanup(ids, action, reason) {
+    return request('/rest/v1/rpc/manage_order_cleanup', { method: 'POST', body: { p_ids: ids, p_action: action, p_reason: reason } })
+  },
   async adminOrders() {
     const orders = await request('/rest/v1/orders?select=*&order=created_at.desc')
     if (!orders.length) return []
