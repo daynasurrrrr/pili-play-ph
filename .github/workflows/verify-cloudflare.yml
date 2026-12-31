@@ -1,0 +1,42 @@
+name: Verify Cloudflare production
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: verify-piliplayph-production
+  cancel-in-progress: true
+jobs:
+  live:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Match storefront and owner dashboard to this push
+        shell: bash
+        run: |
+          set -eu
+          site=https://piliplayph.pages.dev
+          fetch() {
+            curl --silent --show-error --fail --max-time 10 "$site$1?verify=$GITHUB_SHA-$i" -o "$2"
+          }
+          for i in {1..35}; do
+            if fetch / shop.html && fetch /admin admin.html &&
+               grep -Fq "name=\"release\" content=\"$GITHUB_SHA\"" shop.html &&
+               grep -Fq "name=\"release\" content=\"$GITHUB_SHA\"" admin.html; then
+              owner=$(grep -oE 'owner-[a-f0-9]{12}/main.js' admin.html | head -1)
+              shop=$(grep -oE 'assets/[a-zA-Z0-9_.-]+\.js' shop.html | head -1)
+              if [[ -n "$owner" && -n "$shop" ]] &&
+                 fetch "/$owner" admin.js && fetch "/$shop" shop.js &&
+                 grep -Fq 'Item/s: ' admin.js && test -s shop.js &&
+                 ! grep -qi '<!doctype html' shop.js; then
+                echo "Verified $GITHUB_SHA on $site and $site/admin" | tee -a "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+            fi
+            sleep 10
+          done
+          echo "::error::Cloudflare did not serve this release and its scripts within the verification window"
+          exit 1
