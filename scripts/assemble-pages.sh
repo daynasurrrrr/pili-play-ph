@@ -17,3 +17,11 @@ grep -q 'Move to Trash' "$target/main.js"
 grep -q 'manage_order_cleanup' "$target/api.js"
 sed -i "s|\./src/|./owner-$version/|g; s|<title>.*</title>|<title>Pili Play PH — Owner Dashboard · $version</title>|" storefront/dist/admin.html
 printf '\n/admin\n  Cache-Control: no-cache, must-revalidate\n/admin.html\n  Cache-Control: no-cache, must-revalidate\n' >> storefront/dist/_headers
+
+# Stamp both live pages so the production check can distinguish stale builds.
+if [[ -n "${CF_PAGES_COMMIT_SHA:-}" ]]; then
+  [[ "$CF_PAGES_COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]]
+  for page in storefront/dist/{index,admin}.html; do
+    sed -i "s|</head>|<meta name=\"release\" content=\"$CF_PAGES_COMMIT_SHA\"></head>|" "$page"
+  done
+fi
