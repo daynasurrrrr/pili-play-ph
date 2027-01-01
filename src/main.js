@@ -311,7 +311,7 @@ function dashboardPage() {
 function productsPage() {
   return `<header class="admin-heading"><div><p class="eyebrow">Owner controls</p><h1>Products & stock</h1></div><button class="button" data-action="new-product">+ Add product</button></header>
     <div class="admin-panel"><p class="panel-note">Costs and exact stock are visible only in your signed-in admin account. Customers see availability labels, not counts.</p>
-    ${state.adminProducts.length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Product / option</th><th>Code</th><th>Stock</th><th>Reserved</th><th>Available</th><th>Cost</th><th>Price</th><th>Status</th><th></th></tr></thead><tbody>${state.adminProducts.flatMap((product) => (product.product_variants || []).map((variant) => {
+    ${state.adminProducts.length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Product / option</th><th>SKU</th><th>Stock</th><th>Reserved</th><th>Available</th><th>Cost</th><th>Price</th><th>Status</th><th></th></tr></thead><tbody>${state.adminProducts.flatMap((product) => (product.product_variants || []).map((variant) => {
       const inventory = variant.inventory?.[0] || { stock_on_hand: 0, reserved: 0, purchase_cost: 0 }
       return `<tr><td><strong>${esc(product.name)}</strong><small>${esc(variant.name)}</small></td><td>${esc(variant.variant_codes?.[0]?.code || '—')}</td><td>${inventory.stock_on_hand}</td><td>${inventory.reserved}</td><td><strong>${inventory.stock_on_hand - inventory.reserved}</strong></td><td><span>${peso(inventory.purchase_cost)}</span></td><td>${peso(variant.price)}</td><td><span class="status-tag ${esc(product.status)}">${esc(product.status.replace('_', ' '))}</span></td><td><button class="text-button" data-action="edit-product" data-id="${esc(product.id)}">Edit</button></td></tr>`
     })).join('')}</tbody></table></div>` : '<p class="empty-admin">No products yet. Add the verified products and quantities before making them available to customers.</p>'}
@@ -332,12 +332,13 @@ const statusLabel = (status) => ({
 }[status] || status)
 
 function ordersTable(orders, compact = false) {
-  return `<table class="data-table"><thead><tr><th>Order</th><th>Customer</th><th>Items</th><th>Subtotal</th><th>Status</th>${compact ? '' : '<th>Next step</th>'}</tr></thead><tbody>${orders.map((order) => `<tr><td><strong>${esc(order.order_code)}</strong><small>${order.hold_expires_at ? `${new Date(order.hold_expires_at) <= new Date() ? 'EXPIRED · release' : 'Hold until'} ${phDateTime(order.hold_expires_at)}` : phDateTime(order.created_at)}</small></td><td>${esc(order.customer_name)}<small>${esc(order.phone)}</small></td><td>${order.lines?.reduce((sum, line) => sum + line.quantity, 0) ?? 0} items</td><td>${peso(order.subtotal)}</td><td><span class="status-tag ${esc(order.status)}">${esc(statusLabel(order.status))}</span></td>${compact ? '' : `<td><button class="button small outline" data-action="order-detail" data-id="${esc(order.id)}">Review</button></td>`}</tr>`).join('')}</tbody></table>`
+  return `<table class="data-table"><thead><tr><th>Order</th><th>Customer</th><th>Items</th><th>Subtotal</th><th>Status</th>${compact ? '' : '<th>Next step</th>'}</tr></thead><tbody>${orders.map((order) => `<tr><td><strong>${esc(order.order_code)}</strong><small>${order.hold_expires_at ? `${new Date(order.hold_expires_at) <= new Date() ? 'EXPIRED · release' : 'Hold until'} ${phDateTime(order.hold_expires_at)}` : phDateTime(order.created_at)}</small></td><td>${esc(order.customer_name)}<small>${esc(order.phone)}</small></td><td>${order.lines?.reduce((sum, line) => sum + line.quantity, 0) ?? 0} items</td><td>${peso(order.subtotal)}</td><td><span class="status-tag ${esc(order.status)}">${esc(order.refunded_at?'Refunded':statusLabel(order.status))}</span></td>${compact ? '' : `<td><button class="button small outline" data-action="order-detail" data-id="${esc(order.id)}">Review</button></td>`}</tr>`).join('')}</tbody></table>`
 }
 
 const reasons = ["Customer changed their mind","No response / Ghost buyer","Payment deadline expired","Duplicate order","Fake order","Test / Dummy order","Out of stock","Others"]
-const folders = ['Pending','Reserved','Paid','Completed','Cancelled','Archived','Trash']
+const folders = ['Pending','Reserved','Paid','Completed','Refunded','Cancelled','Archived','Trash']
 function folder(o) {
+  if(o.refunded_at)return 'Refunded'
   return o.cleanup_folder || ({ request_submitted:'Pending', awaiting_payment:'Reserved', cash_due_at_pickup:'Reserved', paid:'Paid', for_pickup:'Paid', completed:'Completed', cancelled:'Cancelled' })[o.status]
 }
 function cleanupButtons(f, id='') {
@@ -354,7 +355,7 @@ function ordersPage() {
     ${bulk && rows.length ? `<p>Select up to 100 cancelled orders. Restore returns them to Cancelled.</p><div class="button-row wrap"><button class="text-button" data-action="select-orders">Select all / clear</button>${bulk}</div>` : ''}
     ${rows.map(o=>`<article style="border-top:1px solid #ddd;padding:16px 0;margin-top:12px;overflow-wrap:anywhere">
       <label>${bulk?`<input style="width:22px;height:22px" type="checkbox" data-clean-id="${esc(o.id)}">` : ''} <strong>${esc(o.order_code)}</strong></label>
-      <p>${esc(o.customer_name)} · ${peso(o.subtotal)} · ${o.lines.reduce((n,l)=>n+l.quantity,0)} items<br>${esc(statusLabel(o.status))} · ${phDateTime(o.created_at)}
+      <p>${esc(o.customer_name)} · ${peso(o.subtotal)} · ${o.lines.reduce((n,l)=>n+l.quantity,0)} items<br>${esc(o.refunded_at?'Refunded':statusLabel(o.status))} · ${phDateTime(o.created_at)}
       ${o.hold_expires_at ? '<br>'+(new Date(o.hold_expires_at)<=new Date()?'Expired · release ':'Hold until ')+phDateTime(o.hold_expires_at):''}
       ${o.cancellation_reason?'<br>'+esc(o.cancellation_reason):''}</p>
       <button class="button small outline" data-action="order-detail" data-id="${esc(o.id)}">Review</button></article>`).join('') || '<p>No orders here.</p>'}</div>`
@@ -409,7 +410,7 @@ function productForm(product = null) {
   return `<div class="modal-backdrop" data-action="close-modal"><section class="editor-modal" role="dialog" aria-modal="true" aria-labelledby="product-editor-title">
     <header><div><p class="eyebrow">${product ? 'Edit catalog listing' : 'New listing'}</p><h2 id="product-editor-title">${product ? 'Edit product' : 'Add product'}</h2></div><button class="icon-button" data-action="close-modal" aria-label="Close">×</button></header>
     <form id="product-form" data-id="${esc(product?.id || '')}">
-      <div class="form-grid"><label>Product name<input required name="name" value="${esc(product?.name || '')}"></label><label>Product code<input required name="product_code" value="${esc(product?.product_codes?.[0]?.code || '')}" pattern="[A-Za-z0-9._\\-]+" title="Use letters, numbers, dot, dash or underscore."></label>
+      <div class="form-grid"><label>Product name<input required name="name" value="${esc(product?.name || '')}"></label><label>SKU (optional for the whole product)<input name="product_code" value="${esc(product?.product_codes?.[0]?.code || '')}" pattern="[A-Za-z0-9._\\-]+" title="Use letters, numbers, dot, dash or underscore."></label>
       <label>Category<input required name="category" list="categories" value="${esc((['Arts','Puzzles'].includes(product?.category) && suggested(product.product_codes?.[0]?.code||'')) || product?.category || '')}" placeholder="Choose a category"><datalist id="categories">${categories.map(c=>`<option value="${c}"></option>`).join('')}</datalist></label><label>Batch<input name="batch" value="${esc(product?.batch || '')}" placeholder="Batch 1"></label>
       <label>Minimum age (months)<input name="min_age_months" type="number" min="0" value="${esc(product?.min_age_months ?? '')}" placeholder="Leave blank if unverified"></label>
       <label>Age label<input name="age_label" value="${esc(product?.age_label || '')}" placeholder="e.g. 3+"></label><label>Product status<select name="status"><option value="hidden" ${product?.status === 'hidden' || !product ? 'selected' : ''}>Hidden</option><option value="in_stock" ${product?.status === 'in_stock' ? 'selected' : ''}>In stock</option><option value="coming_soon" ${product?.status === 'coming_soon' ? 'selected' : ''}>Coming soon</option><option value="archived" ${product?.status === 'archived' ? 'selected' : ''}>Archived</option></select></label></div>
@@ -417,9 +418,10 @@ function productForm(product = null) {
       <label>Extra photos · up to 10 MB each<input type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif" name="gallery_files"></label>
       <label>One demo video · up to 50 MB, replaces existing video<input type="file" accept="video/mp4,video/webm" name="video_file"></label>
       ${[['contents' ,'In the box · one item per line'],['skills','Skills to practice · one per line'],['materials','Material and quantity'],['gallery','Extra photo URLs · HTTPS, one per line, delete a line to remove'],['demo','Demo video URL · HTTPS']].map(([k,label])=>`<label>${label}<textarea name="${k}" rows="2">${esc(product?.[k]||'')}</textarea></label>`).join('')}
+      <label><input type="checkbox" name="featured" style="width:auto" ${product?.featured?'checked':''}> Feature the product photo beside Pili na! (up to two in-stock products)</label>
       <label>Highlight<select name="badge"><option value="">None</option>${['New Arrival','Back in Stock','Best Seller'].map(b=>`<option ${product?.badge===b?'selected':''}>${b}</option>`).join('')}</select></label>
       <label>Description<textarea name="description" rows="3">${esc(product?.description || '')}</textarea></label><label>Safety warnings<textarea name="warnings" rows="2">${esc(product?.warnings || '')}</textarea></label>
-      <div class="variant-editor-head"><div><h3>Sellable options</h3><p>Each color/design/size has its own code, price and stock.</p></div><button type="button" class="button small outline" data-action="add-variant">+ Add option</button></div>
+      <div class="variant-editor-head"><div><h3>Sellable options</h3><p>Each set or design has its own SKU, price and stock.</p></div><button type="button" class="button small outline" data-action="add-variant">+ Add option</button></div>
       <div class="variant-rows">${variants.map((variant, index) => variantEditor(variant, getInventory(variant), index)).join('')}</div>
       <div class="preview-box"><p class="eyebrow">Customer preview</p><strong data-preview-name>${esc(product?.name || 'Your product name')}</strong><p data-preview-desc>${esc(product?.description || 'Product description preview.')}</p></div>
       <p class="fine-print">Publishing shows this item to customers. Verify codes, photos, warnings, stock and prices first.</p>
@@ -430,7 +432,7 @@ function productForm(product = null) {
 
 function variantEditor(variant, inventory, index) {
   return `<fieldset class="variant-row"><legend>Option ${index + 1}</legend><input type="hidden" name="variant_id" value="${esc(variant.id || '')}">
-    <div class="form-grid"><label>Option name<input required name="variant_name" value="${esc(variant.name || '')}" placeholder="Blue / 80 pieces"></label><label>Option code<input required name="variant_code" value="${esc(variant.variant_codes?.[0]?.code || variant.variant_code || '')}" pattern="[A-Za-z0-9._\\-]+"></label>
+    <div class="form-grid"><label>Option name<input required name="variant_name" value="${esc(variant.name || '')}" placeholder="Blue / 80 pieces"></label><label>Option SKU<input required name="variant_code" value="${esc(variant.variant_codes?.[0]?.code || variant.variant_code || '')}" pattern="[A-Za-z0-9._\\-]+"></label>
     <label>Price (₱)<input required name="price" type="number" min="0" step="1" value="${esc(variant.price ?? '')}"></label><label>Unit cost (₱)<input required name="purchase_cost" type="number" min="0" step="1" value="${esc(inventory.purchase_cost ?? 0)}"></label>
     <label>Sellable stock (including reserved)<input required name="stock_on_hand" type="number" min="${esc(inventory.reserved || 0)}" step="1" value="${esc(inventory.stock_on_hand ?? 0)}" ></label><label>Option detail<input name="detail" value="${esc(variant.detail || '')}"></label>
     <label class="photo-upload">Product photo<input type="file" name="photo_file" accept="image/*"><input type="hidden" name="photo_url" value="${esc(variant.photo_url || '')}"><span data-photo-status>${variant.photo_url ? 'Photo uploaded' : 'Choose a photo to upload when saving.'}</span></label>
@@ -445,7 +447,7 @@ function orderDetail(order) {
   const paid = ['paid','for_pickup','completed'].includes(order.status)
   const pendingFee = order.fulfillment === 'delivery' && order.delivery_fee == null
   const total = order.subtotal - order.discount + Number(order.delivery_fee || 0)
-  const due = pendingFee ? 'Pending quote' : peso(paid ? Math.max(0,total - order.paid_amount) : total)
+  const due = order.status==='cancelled'?peso(0):pendingFee ? 'Pending quote' : peso(paid ? Math.max(0,total - order.paid_amount) : total)
   const isRequest = order.status === 'request_submitted'
   const canPay = ['awaiting_payment', 'cash_due_at_pickup'].includes(order.status)
   const canDispatch = order.status === 'paid'
@@ -478,7 +480,7 @@ function orderDetail(order) {
     'Thank you for supporting our little business! 💛',
   ].join('\n')
   return `<div class="modal-backdrop" data-action="close-modal"><section class="editor-modal order-modal" role="dialog" aria-modal="true" aria-labelledby="order-title">
-    <header><div><p class="eyebrow">${esc(statusLabel(order.status))}</p><h2 id="order-title">${esc(order.order_code)}</h2></div><button class="icon-button" data-action="close-modal">×</button></header>
+    <header><div><p class="eyebrow">${esc(order.refunded_at?'Refunded':statusLabel(order.status))}</p><h2 id="order-title">${esc(order.order_code)}</h2></div><button class="icon-button" data-action="close-modal">×</button></header>
     <div class="order-customer"><strong>${esc(order.customer_name)}</strong><a href="tel:${esc(order.phone)}">${esc(order.phone)}</a><p>${esc(order.fulfillment)} · ${esc(order.requested_date)} ${esc(order.requested_time)}</p>${order.delivery_address ? `<p>${esc(order.delivery_address)} ${esc(order.landmark)}</p>` : ''}${safeHttps(order.map_link) ? `<a href="${esc(safeHttps(order.map_link))}" target="_blank" rel="noopener noreferrer">Open map</a>` : ''}</div>
     <ul class="order-detail-lines">${order.lines.map((line) => `<li><span>${line.quantity} × ${esc(line.product_name)} · ${esc(line.variant_name)}</span><strong>${peso(line.quantity * line.unit_price)}</strong></li>`).join('')}</ul>
     <div class="seller-totals"><span>Subtotal <strong>${peso(order.subtotal)}</strong></span><span>Delivery fee <strong>${pendingFee ? 'Pending quote' : peso(order.delivery_fee || 0)}</strong></span><span>Discount <strong>${peso(order.discount)}</strong></span><span>Total due <strong>${due}</strong></span></div>
@@ -493,7 +495,13 @@ function orderDetail(order) {
       ${canExtend ? `<button class="button small outline" data-action="extend-hold" data-id="${esc(order.id)}">Extend reservation</button>` : ''}
       ${canDispatch ? `<button class="button small" data-action="dispatch" data-id="${esc(order.id)}">Mark for pickup / dispatch</button>` : ''}
       ${canComplete ? `<button class="button small" data-action="complete-order" data-id="${esc(order.id)}">Mark completed</button>` : ''}
-      ${order.status==='completed'?'':`<label style="width:100%">Cancellation reason
+      ${order.refunded_at?`<p>Refunded ${peso(order.paid_amount)} · ${phDateTime(order.refunded_at)}<br>${esc(order.refund_reason)}${order.refund_restocked?' · Returned to stock':''}</p>`:
+      order.paid_amount>0 && (paid||order.status==='cancelled')?`<details style="width:100%"><summary>Record full refund · ${peso(order.paid_amount)}</summary>
+      <p>Return the money separately first. This only records the refund.</p>
+      <label>Refund reason<input id="refund-reason" maxlength="300"></label>
+      ${order.status==='completed'?'<label><input type="checkbox" style="width:auto" id="refund-stock"> All items are back and sellable. Restore stock.</label>':order.status==='cancelled'?'<p>Stock was already released.</p>':'<p>This releases reserved stock. Only proceed if the toys are with you.</p>'}
+      <button type="button" class="button small outline" data-action="refund" data-id="${esc(order.id)}">Record money returned</button></details>`:
+      order.status==='completed'?'':`<label style="width:100%">Cancellation reason
         <select id="cancel-reason" style="width:100%;padding:10px"><option value="">Choose a reason</option>${reasons.map(r=>`<option ${order.cancellation_reason===r?'selected':''}>${esc(r)}</option>`).join('')}</select></label>
         <button class="button small outline" data-action="cleanup" data-op="${order.status==='cancelled'?'Reason':'Cancel'}" data-id="${esc(order.id)}">${order.status==='cancelled'?'Save reason':'Cancel & release stock'}</button>${cleanupButtons(folder(order),order.id)}`}
     </div>
@@ -628,6 +636,19 @@ document.addEventListener('click', async (event) => {
     rows.insertAdjacentHTML('beforeend', variantEditor({ name: '', variant_code: '', price: '', detail: '', stock_on_hand: 0 }, { stock_on_hand: 0 }, rows.children.length))
   } else if (action === 'remove-variant') {
     if (document.querySelectorAll('.variant-row').length > 1) button.closest('.variant-row').remove()
+  } else if (action === 'refund') {
+    const order=state.orders.find(o=>o.id===id)
+    const reason=document.querySelector('#refund-reason').value.trim()
+    const restock=!!document.querySelector('#refund-stock')?.checked
+    if(!reason)return alert('Enter a reason for this refund.')
+    if(!confirm(`Have you already returned ${peso(order.paid_amount)} for ${order.order_code}? This records a full refund${restock?' and restores all items to stock':''}. It does not send money.`))return
+    button.disabled=true
+    try{
+      await api.recordRefund(order,reason,restock)
+      button.closest('.modal-backdrop').remove()
+      state.folder='Refunded'
+      await loadAdmin()
+    }catch(err){button.disabled=false;modalError(err.message)}
   } else if (action === 'folder') {
     state.folder=id
     render()
@@ -689,9 +710,9 @@ document.addEventListener('click', async (event) => {
       try { await copyText(orderMessage(state.submitted)); button.textContent = 'Copied — send in Messenger' } catch (error) { state.error = error.message; render() }
     }
   } else if (action === 'export-orders') {
-    downloadCsv('pili-play-orders.csv', [['Order', 'Customer', 'Phone', 'Status', 'Subtotal', 'Delivery fee', 'Discount', 'Created'], ...state.orders.map((order) => [order.order_code, order.customer_name, order.phone, order.status, order.subtotal, order.delivery_fee, order.discount, order.created_at])])
+    downloadCsv('pili-play-orders.csv', [['Order', 'Customer', 'Phone', 'Status', 'Subtotal', 'Delivery fee', 'Discount', 'Created','Refund recorded','Refund amount'], ...state.orders.map((order) => [order.order_code, order.customer_name, order.phone, order.status, order.subtotal, order.delivery_fee, order.discount, order.created_at, order.refunded_at||'', order.refunded_at?order.paid_amount:0])])
   } else if (action === 'export-inventory') {
-    const rows = [['Product', 'Product code', 'Option', 'Option code', 'Stock', 'Reserved', 'Cost (Peso)', 'Price']]
+    const rows = [['Product', 'Product SKU', 'Option', 'Option SKU', 'Stock', 'Reserved', 'Cost (Peso)', 'Price']]
     state.adminProducts.forEach((product) => (product.product_variants || []).forEach((variant) => {
       const inventory = variant.inventory?.[0] || {}
       rows.push([product.name, product.product_codes?.[0]?.code, variant.name, variant.variant_codes?.[0]?.code, inventory.stock_on_hand, inventory.reserved, inventory.purchase_cost, variant.price])
@@ -737,7 +758,7 @@ document.addEventListener('change', (event) => {
 })
 
 document.addEventListener('input', (event) => {
-  if(event.target.name==='product_code'){
+  if(['variant_code','product_code'].includes(event.target.name)){
     const field=event.target.form.elements.category
     if(!field.value||field.value===field.dataset.auto) field.value=field.dataset.auto=suggested(event.target.value)
   }
@@ -833,6 +854,8 @@ document.addEventListener('submit', async (event) => {
         sort_order: index,
       }))
       const product = Object.fromEntries(['product_code', 'name', 'description', 'contents','skills','materials','badge','gallery','demo','category', 'batch', 'age_label', 'min_age_months', 'warnings', 'status'].map((key) => [key, data.get(key)]))
+      product.featured=data.has('featured')
+      if(product.featured && state.adminProducts.filter(p=>p.featured && p.id!==id).length>=2) throw new Error('Uncheck a featured product before adding another. You can feature two.')
       product.product_code = product.product_code.trim()
       product.name = product.name.trim()
       product.min_age_months = product.min_age_months === '' ? null : Number(product.min_age_months)

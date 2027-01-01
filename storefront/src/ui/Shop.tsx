@@ -46,7 +46,7 @@ export function Shop() {
         <label>Category <select value={group} onChange={e=>{setGroup(e.target.value);setFilter('all')}}><option value="">All categories</option>{Array.from(new Set([...groups,...products.map(p=>p.group).filter((x):x is string=>!!x)])).map(x=><option key={x}>{x}</option>)}</select></label>
         <label>Budget <select value={range} onChange={e=>{setRange(e.target.value);setBudget(e.target.value);if(filter==='budget')setFilter('all')}}><option value="">All prices</option>{budgets.map((x,i)=><option key={x} value={i}>{x}</option>)}</select></label>
         <label><input type="checkbox" checked={available} onChange={e=>only(e.target.checked)}/> In stock only</label>
-        <input type="search" aria-label="Search toys" placeholder="Toy name or code" value={query} onChange={e=>setQuery(e.target.value)} />
+        <input type="search" aria-label="Search toys" placeholder="Toy name or SKU" value={query} onChange={e=>setQuery(e.target.value)} />
         <span aria-live="polite">{shown.length} {shown.length===1?'result':'results'}</span>
         <button className="link" onClick={reset}>Clear filters</button>
       </div>
@@ -73,14 +73,15 @@ function Card({ toy, wide }: { toy: Product; wide: boolean }) {
       <a className="card-art" href={`#/toy/${toy.id}`} tabIndex={-1} aria-hidden="true">
         <Tile art={(wide && toy.wide) || toy.tile} sizes={wide ? '(min-width: 900px) 600px, 100vw' : '(min-width: 900px) 430px, 50vw'} data-card-photo={toy.id} className={toy.round ? 'round' : ''} />
       </a>
+      {toy.price!=null && toy.badge && <strong className="toy-highlight">{toy.badge}</strong>}
       <div className="card-text">
         <h3><a href={`#/toy/${toy.id}`}>{toy.name}</a></h3>
-        <p className="facts" data-stock={toy.facts?.split(' ')[0]}>{toy.facts}{toy.price!=null && toy.badge && ' · '+toy.badge}</p>
+        <p className="facts" data-stock={toy.facts?.split(' ')[0]}>{toy.price!=null && toy.badge && toy.facts==='In Stock'?null:toy.facts}</p>
         <p className="price">{toy.price === null ? toy.preview ? 'Preview' : 'Unavailable' : <>{pricesVary(toy) && 'From '}<Price of={toy.price} /></>}{toy.age && <span>Ages {toy.age.replace(' and up', '+')}</span>}</p>
         {toy.price === null ? (
           <a className="button small toy-button plain" onClick={()=>track(toy.id,"interest")} href={messengerLink(`Hi! Please let me know when ${toy.name} becomes available.`)} target="_blank" rel="noreferrer">{toy.preview ? 'I’m interested' : 'Ask about restock'}<span className="sr"> about {toy.name}, opens Messenger</span></a>
         ) : toy.variants ? (
-          <a className="button small toy-button plain" href={`#/toy/${toy.id}`}>Choose {toy.variantLabel?.toLowerCase()}<span className="sr"> of {toy.name}</span></a>
+          <a className="button small toy-button plain" href={`#/toy/${toy.id}`}>{toy.variantLabel || 'Choose an option'}<span className="sr"> of {toy.name}</span></a>
         ) : (
           <AddOrStep qty={qtyOf(toy.id)} label={toy.name} onChange={change}>Add<span className="sr"> {toy.name} to basket</span></AddOrStep>
         )}

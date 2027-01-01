@@ -37,7 +37,7 @@
     },
     {
       "id": "bank",
-      "name": "Transfer from another bank",
+      "name": "Bank Transfer",
       "online": true
     }
   ]

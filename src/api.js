@@ -128,7 +128,7 @@ export const api = {
   track(item,action) { return request('/rest/v1/rpc/shop_click',{method:'POST',body:{item,action},public:true}).catch(()=>{}) },
   async products() {
     const rows = await request(`/rest/v1/products?${query({
-      select: 'id,name,description,category,contents,skills,materials,badge,gallery,demo,age_label,min_age_months,warnings,status',
+      select: 'id,name,description,featured,category,contents,skills,materials,badge,gallery,demo,age_label,min_age_months,warnings,status',
       status: 'in.(in_stock,coming_soon)',
       order: 'name.asc',
     })}`, { public: true })
@@ -193,6 +193,9 @@ export const api = {
   },
   confirmOrder(id, fee, discount) {
     return request('/rest/v1/rpc/confirm_order', { method: 'POST', body: { p_order_id: id, p_delivery_fee: fee, p_discount: discount } })
+  },
+  recordRefund(order,reason,restock) {
+    return request('/rest/v1/rpc/record_full_refund',{method:'POST',body:{oid_in:order.id,expected_status:order.status,amount:order.paid_amount,reason,restock}})
   },
   setOrderStatus(id, status) {
     return request('/rest/v1/rpc/set_order_status', { method: 'POST', body: { p_order_id: id, p_status: status } })

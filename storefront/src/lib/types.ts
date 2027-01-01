@@ -22,7 +22,7 @@ export interface Variant {
 }
 
 export interface Product {
-  dbId?:string; code?:string; group?:string; skills?:string[]; materials?:string; demo?:string; badge?:string; limit?:number
+  featured?:boolean; dbId?:string; code?:string; group?:string; skills?:string[]; materials?:string; demo?:string; badge?:string; limit?:number
   dbVariantId?: string
   preview?: boolean
   minMonths?: number

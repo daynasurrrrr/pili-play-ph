@@ -33,7 +33,7 @@ const faq=[
  ['Do you ship outside Cebu?', 'Message us with your city or municipality so we can check shipping options and rates.'],
  ['How much is delivery?', 'The customer covers the actual fee. We’ll confirm the courier quote for your destination before payment.'],
  ['How can I pay?', 'MariBank, bank transfer or cash for same-day pickup. Please wait for our confirmation before paying.'],
- ['What if a toy arrives damaged or incomplete?', 'Contact us in Messenger with a photo so we can check the issue. We do not accept returns or exchanges for a change of mind.'],
+
  ['Are there bulk discounts?', 'Send the toy names and quantities so we can check stock and pricing.'],
  ['When will a toy be restocked?', 'Tap Ask about restock and send the message. We’ll share an arrival estimate when we have one.']
 ]

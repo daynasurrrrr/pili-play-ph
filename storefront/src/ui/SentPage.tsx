@@ -58,7 +58,7 @@ export function SentPage({ id }: { id: string }) {
         {order.payment !== 'cash' && order.fulfilment === 'pickup' && (
           <p>Then pick them up at {shop.address}, until {clock(shop.pickupCutoffHour)}. We’ll send the pickup pin privately after confirmation.</p>
         )}
-        <p><button type="button" className="link" onClick={change}>Change this order</button></p>
+        <p>{order.recorded?<a className="link" href={messengerLink(`Hi Pili Play PH! I’d like to update order ${order.id}. Here’s what I need to change: `)} target="_blank" rel="noreferrer">Request changes in Messenger</a>:<button type="button" className="link" onClick={change}>Change this order</button>}</p>
       </div>
       <pre className="slip" aria-label="Your order">{text}</pre>
     </main>

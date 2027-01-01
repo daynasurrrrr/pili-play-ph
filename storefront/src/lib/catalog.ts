@@ -6,7 +6,7 @@ import { api } from '../../backend/api.js'
 import { config } from '../../backend/config.js'
 
 type LiveVariant = { remaining?:number; held?:boolean; code?:string; option_code?:string; id: string; name: string; detail?: string; price: number; photo_url?: string; in_stock: boolean }
-type LiveProduct = { contents?:string; skills?:string; materials?:string; gallery?:string; demo?:string; badge?:string; id: string; name: string; category: string; description?: string; min_age_months?: number | null; age_label?: string; warnings?: string; status: string; variants: LiveVariant[] }
+type LiveProduct = { featured?:boolean; contents?:string; skills?:string; materials?:string; gallery?:string; demo?:string; badge?:string; id: string; name: string; category: string; description?: string; min_age_months?: number | null; age_label?: string; warnings?: string; status: string; variants: LiveVariant[] }
 const list=(s?:string)=>s?.split('\n').map(x=>x.trim()).filter(Boolean)??[]
 export function track(id:string,action:string){
   const item=findProduct(id)?.dbId
@@ -32,7 +32,7 @@ export function adaptCatalog(rows: LiveProduct[]): Product[] {
     const categoryName = tidy(row.category)
     const category = categoryName.includes('puzzle') ? 'puzzles' : categoryName.includes('pretend') ? 'pretend' : /art|building|making/.test(categoryName) ? 'making' : original?.category ?? 'learning'
     const gallery=list(row.gallery).filter(x=>x.startsWith('https://')).map(src=>({src,alt:row.name}))
-    return {dbId:row.id,group:categoryName==='blocks'||(categoryName==='puzzles'&&tidy(row.name)==='diy building blocks')?'Building & Construction':categoryName==='arts'?'Arts & Crafts':categoryName==='puzzles'?'Puzzles & Brain Games':row.category,code:row.variants[0]?.code,skills:list(row.skills),materials:row.materials,demo:row.demo?.startsWith('https://')?row.demo:undefined,badge:row.badge,limit:single?variants[0]?.limit:undefined,id:original?.id ?? row.id, dbVariantId:single ? variants[0]?.id : undefined, name:row.name, price:cheapest, category,
+    return {featured:row.featured,dbId:row.id,group:categoryName==='blocks'||(categoryName==='puzzles'&&tidy(row.name)==='diy building blocks')?'Building & Construction':categoryName==='arts'?'Arts & Crafts':categoryName==='puzzles'?'Puzzles & Brain Games':row.category,code:(single?row.variants[0]?.option_code:undefined)||row.variants[0]?.code,skills:list(row.skills),materials:row.materials,demo:row.demo?.startsWith('https://')?row.demo:undefined,badge:row.badge,limit:single?variants[0]?.limit:undefined,id:original?.id ?? row.id, dbVariantId:single ? variants[0]?.id : undefined, name:row.name, price:cheapest, category,
       blurb:row.description ?? '', includes:list(row.contents), preview:row.status === 'coming_soon', minMonths:row.min_age_months ?? undefined,
       age:row.min_age_months == null ? undefined : row.age_label?.trim() || (row.min_age_months < 12 || row.min_age_months % 12 ? row.min_age_months+' months+' : (row.min_age_months/12)+' years+'), safety:row.warnings || undefined,
       facts:row.status === 'coming_soon' ? 'Coming soon · Expected January 2027' : cheapest === null ? variants.some(v=>v.stock==='Temporarily Reserved')?'Temporarily Reserved':'Sold Out' : variants.length===1?variants[0]!.stock!:'In Stock',

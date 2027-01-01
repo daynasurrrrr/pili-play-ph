@@ -3,7 +3,9 @@ import {Price,Pic} from './bits'
 import shop from '../config/shop.json'
 
 export function Hero({batch}:{batch?:string}) {
- const photos=products.filter(p=>p.price!=null&&p.tile.photo).slice(0,2)
+ const available=products.filter(p=>p.price!=null&&p.tile.photo)
+ const featured=available.filter(p=>p.featured)
+ const photos=(featured.length?featured:available.slice().sort((a,b)=>Number(!!b.badge)-Number(!!a.badge))).slice(0,2)
  return <section className="hero">
   <div className="hero-copy">
    <h1>Pili na!</h1>

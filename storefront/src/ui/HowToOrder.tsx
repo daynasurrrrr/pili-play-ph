@@ -43,7 +43,7 @@ export function HowToOrder() {
           <div><dt>Pick-up</dt><dd>Confirmed cash pickups are held until 8 PM the same day. To switch to delivery, ask before 8 PM and pay the revised total online before dispatch.</dd></div>
           <div><dt>Delivery</dt><dd>You cover delivery and shipping fees. We don’t offer COD. You may book your own rider through an app that lets them pay us in full at pickup. You then reimburse the rider on delivery.</dd></div>
           <div><dt>Payment</dt><dd>We accept cash for same-day pickup, MariBank and bank transfers. For pickup tomorrow or later, full payment reserves your toys. Pay online within {shop.payWithinMinutes}{'\u00a0'}minutes of our reply.</dd></div>
-          <div><dt>Change of mind</dt><dd>We don’t accept cancellations, returns or exchanges for a change of mind. Please contact us if anything arrives damaged or incomplete.</dd></div>
+          <div><dt>Change of mind</dt><dd>We don’t accept cancellations, returns or exchanges for a change of mind.</dd></div>
         </dl>
       </details>
     </section>

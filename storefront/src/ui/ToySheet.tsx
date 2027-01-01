@@ -99,7 +99,7 @@ export function ToySheet({ toy }: { toy: Product }) {
             </fieldset>
           )}
           <p className="blurb">{toy.blurb}</p>
-          {toy.code && <p>Product code · {toy.code}</p>}
+          {(variant?.code||toy.code) && <p>SKU · {variant?.code||toy.code}</p>}
           {toy.materials && <p>{toy.materials}</p>}
           {!!toy.skills?.length && <><h3>Skills to practice</h3><ul className="includes">{toy.skills.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
           {toy.demo && (/\.(mp4|webm)$/i.test(toy.demo) ? <video controls playsInline preload="metadata" src={toy.demo} aria-label="Toy demonstration"/> : <p><a className="link" href={toy.demo} target="_blank" rel="noreferrer">Watch demo</a></p>)}

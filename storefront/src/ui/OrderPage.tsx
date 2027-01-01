@@ -88,9 +88,13 @@ export function OrderPage() {
     })
   }
 
-  const send = async (e: FormEvent) => {
-    e.preventDefault()
-    if(sending) return
+  const review=useRef<HTMLDialogElement>(null)
+  const [summary,setSummary]=useState('')
+  const reviewed=useRef('')
+  const busy=useRef(false)
+  const send = async (confirmed=false) => {
+    if(sending||busy.current)return
+    if(confirmed)review.current?.close()
     setSendError('')
     const at = new Date()
     setNow(at)
@@ -107,9 +111,17 @@ export function OrderPage() {
     const local = shopNow(at)
     if (draft.day===local.day && requestedTime <= [local.hour,local.minute].map(n=>String(n).padStart(2,'0')).join(':')) {setSendError('Choose a later time in Cebu.');return}
     if (!requestedTime || (draft.fulfilment==='pickup' && requestedTime>'20:00') || (draft.fulfilment==='delivery' && requestedTime>'21:00')) { setSendError('Choose a preferred time before the shop cut-off.'); return }
-    if (siteKey && !token) { setSendError('Complete verification first.'); return }
-    const fingerprint=JSON.stringify({draft,lines,requestedTime})
+    const fingerprint=JSON.stringify({draft,lines,requestedTime,replaces})
+    if(!confirmed || fingerprint!==reviewed.current){
+      reviewed.current=fingerprint
+      setSummary(orderMessage(order).split('\n').slice(1).join('\n').trim()+'\nPreferred time: '+requestedTime)
+      review.current?.showModal()
+      if(review.current) review.current.scrollTop=0
+      return
+    }
+    if (siteKey && !token) { setSendError('Complete verification first, then review your order again.'); return }
     if(attempt.current.fingerprint!==fingerprint) attempt.current={fingerprint,key:crypto.randomUUID()}
+    busy.current=true
     setSending(true)
     try {
       const code=await recordOrder(order,requestedTime,token,attempt.current.key)
@@ -121,7 +133,7 @@ export function OrderPage() {
       replace([])
       go(`#/order/${finished.id}`)
     } catch(e) { setSendError(e instanceof Error?e.message:'Could not prepare the request. Try again.');setToken('');setChallengeVersion(x=>x+1) }
-    finally {setSending(false)}
+    finally {busy.current=false;setSending(false)}
   }
 
   if (lines.length === 0)
@@ -172,7 +184,7 @@ export function OrderPage() {
         </dl>
       </section>
 
-      <form ref={form} onSubmit={send} noValidate>
+      <form ref={form} onSubmit={(e:FormEvent)=>{e.preventDefault();void send()}} noValidate>
         <div className="field">
           <label htmlFor="name">Name</label>
           <input id="name" type="text" autoComplete="name" {...props('name')} onChange={(e) => set({ name: e.target.value })} />
@@ -249,11 +261,20 @@ export function OrderPage() {
         <Challenge key={challengeVersion} onToken={setToken}/>
         {sendError && <p role="alert" className="hint">{sendError}</p>}
         <div className="send">
-          <button type="submit" className="button" disabled={sending}>{sending ? 'Preparing…' : siteKey ? 'Submit order request' : 'Prepare order for Messenger'}</button>
-          <p>Open Messenger on the next screen and press send there, and we’ll check stock and reply {shop.samples.replyTime} with your total{draft.fulfilment === 'delivery' && ', delivery fee included'}. {draft.payment === 'cash' ? 'Bring your cash after that.' : `${draft.payment ? 'You' : 'If you pay online, you'} then have ${shop.payWithinMinutes} minutes to pay.`}</p>
+          <button type="submit" className="button" disabled={sending}>{sending ? 'Submitting…' : 'Review order'}</button>
+          <p>Review your details before submitting. Then send the summary in Messenger, and we’ll check stock and reply {shop.samples.replyTime} with your total{draft.fulfilment === 'delivery' && ', delivery fee included'}. {draft.payment === 'cash' ? 'Bring your cash after that.' : `${draft.payment ? 'You' : 'If you pay online, you'} then have ${shop.payWithinMinutes} minutes to pay.`}</p>
           <p className="fine">You’ll be chatting with <a href={shop.facebookUrl} target="_blank" rel="noreferrer">our Facebook page</a>. Contact us about any concern. No returns for a change of mind.</p>
         </div>
       </form>
+      <dialog ref={review} className="review-request" aria-labelledby="review-title">
+        <h2 id="review-title">Review your order</h2>
+        <p>Nothing has been sent yet. Check your items and details.</p>
+        <pre className="slip">{summary}</pre>
+        <div className="review-actions">
+          <button type="button" className="button quiet" onClick={()=>review.current?.close()}>Back to edit</button>
+          <button type="button" className="button" disabled={sending} onClick={()=>void send(true)}>{siteKey?'Submit order request':'Prepare for Messenger'}</button>
+        </div>
+      </dialog>
     </main>
   )
 }
