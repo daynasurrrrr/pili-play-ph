@@ -212,7 +212,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .card.wide .tile { aspect-ratio: auto; }
 .card .tile img { transition: transform 0.45s var(--out); }
 @media (hover: hover) {
-  .card:hover .tile img { transform: scale(1.035); }
+  .card:hover .tile img:not(.full) { transform: scale(1.035); }
   .card:hover .tile img + img { transform: scale(1.06) rotate(2deg); }
 }
 .card-text { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; padding-top: 0.9rem; align-content: start; }
@@ -660,7 +660,15 @@ dialog.zoom{position:fixed;inset:0;margin:auto;padding:0;border:none;max-width:9
  object-fit:contain;object-position:center
 }
 .tile:has(.full){background:var(--paper);border-radius:1rem}
-.story img{height:auto;align-self:start}
+.story img{height:auto;object-position:center}
+@media(min-width:901px){
+ .story img{align-self:stretch;min-height:calc(100% + 4.5rem)}
+}
+.order .slip{min-width:0;text-align:left}
+.showcase a{background:var(--red)}
+.showcase a+a{background:var(--teal)}
+.showcase a strong{background:var(--yellow);padding:.3rem;border-radius:.55rem}
+.showcase a img{background:var(--paper)}
 .sheet .blurb{line-height:1.4;font-size:1.05rem;margin-block:.8rem}
 .card .toy-highlight{order:-1;align-self:flex-start;background:var(--yellow);color:var(--navy);border-radius:1rem;padding:.25rem .7rem;font-size:.9rem;margin-bottom:.5rem}
 .card:not(:has(.toy-highlight)) .card-art{margin-top:0}
@@ -669,7 +677,7 @@ dialog.zoom{position:fixed;inset:0;margin:auto;padding:0;border:none;max-width:9
 .hero-copy .go{gap:1.25rem}
 .hero-copy .sells{line-height:1.23;margin-bottom:1rem}
 .showcase a:only-child{width:80%;max-width:21rem;transform:rotate(2deg)}
-.order input:not([type=radio],[type=checkbox]),.order textarea{text-align:center}
+
 .order.sent{max-width:76rem;margin-inline:auto;padding-inline:clamp(1rem,4vw,3rem)}
 .order .slip{line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
 .review-request{margin:auto;width:min(94vw,35rem);max-height:90dvh;overflow:auto;background:var(--cream);color:var(--navy);border:0;border-radius:1.5rem;padding:1.4rem;text-align:left}
@@ -683,11 +691,6 @@ dialog.zoom{position:fixed;inset:0;margin:auto;padding:0;border:none;max-width:9
  .hero .showcase{max-width:35rem;width:100%;justify-self:center}
  .hero-copy .go{margin-top:2rem}
  .order-summary dl div{grid-template-columns:7rem 1fr;gap:.65rem}
- .order-summary dd{text-align:center}
+
 }
 
-.order .slip{display:grid;gap:.45rem;text-align:left;min-width:0}
-.slip-field{display:grid;grid-template-columns:min(7rem,34%) minmax(0,1fr);gap:.5rem}
-.slip-field span:last-child{text-align:center}
-.slip>div:empty{height:.4rem}
-.slip>div:first-child:empty{display:none}
