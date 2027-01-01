@@ -668,7 +668,7 @@ dialog.zoom{position:fixed;inset:0;margin:auto;padding:0;border:none;max-width:9
 .showcase a{background:var(--red)}
 .showcase a+a{background:var(--teal)}
 .showcase a strong{background:var(--yellow);padding:.3rem;border-radius:.55rem}
-.showcase a img{background:var(--paper)}
+.showcase a img{object-fit:cover;object-position:center 90%}
 .sheet .blurb{line-height:1.4;font-size:1.05rem;margin-block:.8rem}
 .card .toy-highlight{order:-1;align-self:flex-start;background:var(--yellow);color:var(--navy);border-radius:1rem;padding:.25rem .7rem;font-size:.9rem;margin-bottom:.5rem}
 .card:not(:has(.toy-highlight)) .card-art{margin-top:0}
@@ -694,3 +694,14 @@ dialog.zoom{position:fixed;inset:0;margin:auto;padding:0;border:none;max-width:9
 
 }
 
+/* Keep the full gallery intact. Frame the catalog thumbnails in logo colors. */
+.grid .card { --frame-color:var(--teal) }
+.grid .card:nth-child(even) { --frame-color:var(--red) }
+.grid .card-art:has(.full) {
+  padding:clamp(5px,.55vw,9px);
+  background:var(--frame-color);
+  border-radius:1.25rem;
+}
+.grid .card-art .tile .full { object-fit:cover;object-position:center 90% }
+.grid .card .toy-highlight { line-height:1.25rem }
+.grid:has(.toy-highlight) .card:not(:has(.toy-highlight)) .card-art { margin-top:2.25rem }
