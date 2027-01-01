@@ -28,6 +28,8 @@ export function ToySheet({ toy }: { toy: Product }) {
   const art = variant?.tile ?? toy.tile
   const qty = qtyOf(toy.id, variant?.id)
   const price = priceOf(toy, variant?.id)
+  const zoom=useRef<HTMLDialogElement>(null)
+  const src=slide?toy.photos[slide-1]?.src:art.photo
   const count = toy.photos.length + 1
   const anyInBasket = toy.variants ? toy.variants.some((v) => qtyOf(toy.id, v.id) > 0) : qty > 0
   // "Order now" waits a moment, so the second half of a double tap can't land on it.
@@ -59,11 +61,15 @@ export function ToySheet({ toy }: { toy: Product }) {
       <div className="sheet-top"><button type="button" className="close" onClick={closeToy}><span className="on-desk">Close</span><span className="on-phone">All toys</span></button></div>
       <div className="sheet-body">
         <div className={(toy.variants?.length ?? 0) > 4 ? 'sheet-photos roomy' : 'sheet-photos'}>
-          <div className="slides" ref={slides} tabIndex={count > 1 ? 0 : undefined} role={count > 1 ? 'region' : undefined} aria-label={count > 1 ? 'Photos' : undefined}
+          <div className="slides" onClick={()=>src && zoom.current?.showModal()} ref={slides} tabIndex={count > 1 ? 0 : undefined} role={count > 1 ? 'region' : undefined} aria-label={count > 1 ? 'Photos' : undefined}
             onScroll={(e) => setSlide(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}>
             <Tile key={variant?.id} art={art} className={toy.variants ? 'swap' : ''} sizes="(min-width: 900px) 600px, 100vw" large named />
             {toy.photos.map((p) => <figure key={p.src} className={toy.tile.bg}><Pic photo={p} sizes="(min-width: 900px) 600px, 100vw" /></figure>)}
           </div>
+          {src && <><button type="button" className="link enlarge" onClick={()=>zoom.current?.showModal()}>Zoom photo</button>
+          <dialog className="zoom" ref={zoom} onCancel={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();zoom.current?.close()}} aria-label="Enlarged product photo">
+            <button type="button" className="button">Close ×</button><img src={photoUrl(src,'l')} alt={toy.name}/>
+          </dialog></>}
           {count > 1 && (
             <div className="thumbs" onKeyDown={arrowKeys}>
               <button type="button" aria-label={art.alt} aria-pressed={slide === 0} tabIndex={slide === 0 ? 0 : -1} onFocus={() => show(0)} onClick={() => show(0)}><Tile art={art} sizes="80px" /></button>
@@ -79,7 +85,7 @@ export function ToySheet({ toy }: { toy: Product }) {
           {toy.safety && <p className="safety">{toy.safety}</p>}
           {toy.variants && (
             <fieldset className="variants">
-              <legend>Choose a {toy.variantLabel?.toLowerCase()}</legend>
+              <legend>{toy.variantLabel || 'Choose an option'}</legend>
               <div className={toy.variants.length > 4 ? 'variant-grid' : 'variant-grid few'}>
                 {toy.variants.map((v) => (
                   <label key={v.id}>
@@ -93,11 +99,10 @@ export function ToySheet({ toy }: { toy: Product }) {
             </fieldset>
           )}
           <p className="blurb">{toy.blurb}</p>
-          {toy.code && <p>Product code · {toy.code} {variant?.code && ' / '+variant.code}</p>}
+          {toy.code && <p>Product code · {toy.code}</p>}
           {toy.materials && <p>{toy.materials}</p>}
           {!!toy.skills?.length && <><h3>Skills to practice</h3><ul className="includes">{toy.skills.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
-          {toy.demo && <p><a className="link" href={toy.demo} target="_blank" rel="noreferrer">Watch demo</a></p>}
-          <p><a className="link" onClick={()=>track(toy.id,'interest')} href={messengerLink(`Hi! Can you tell me about ${toy.name} ${variant?.name??''}?`)} target="_blank" rel="noreferrer">Ask about this toy</a></p>
+          {toy.demo && (/\.(mp4|webm)$/i.test(toy.demo) ? <video controls playsInline preload="metadata" src={toy.demo} aria-label="Toy demonstration"/> : <p><a className="link" href={toy.demo} target="_blank" rel="noreferrer">Watch demo</a></p>)}
           {toy.includes.length > 0 && <><h3>In the box</h3><ul className="includes">{toy.includes.map((x) => <li key={x}>{x}</li>)}</ul></>}
           <Share toy={toy} />
           <div className="sheet-buy">

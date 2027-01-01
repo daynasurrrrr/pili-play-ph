@@ -1,4 +1,4 @@
-import {Peek,Help} from './ui/Extras'
+import {Peek,Help,usePreview} from './ui/Extras'
 import { useEffect, useState, type MouseEvent } from 'react'
 import { findProduct } from './config/products'
 import { startScroll, useRoute } from './lib/router'
@@ -25,6 +25,7 @@ function skip(e: MouseEvent) {
 
 export function App() {
   const route = useRoute()
+  const batch=usePreview()
   const [basketOpen, setBasketOpen] = useState(false)
   const toy = route.page === 'toy' ? findProduct(route.id) : undefined
 
@@ -41,8 +42,8 @@ export function App() {
         <SentPage id={route.id} />
       ) : (
         <main id="main">
-          <Hero />
-          <Shop /><Peek />
+          <Hero batch={batch?.label} />
+          <Shop /><Peek batch={batch} />
           <Xylophone />
           <HowToOrder />
           <Story /><Help />
@@ -55,4 +56,3 @@ export function App() {
     </>
   )
 }
-

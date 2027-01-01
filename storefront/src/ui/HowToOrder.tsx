@@ -38,12 +38,12 @@ export function HowToOrder() {
         <li><MendedArt />Check your toys before ordering</li>
       </ul>
       <details id="delivery" ref={rules}>
-        <summary>Delivery, pick-up and returns</summary>
+        <summary>Delivery and pick-up</summary>
         <dl>
-          <div><dt>Pick-up</dt><dd>In {shop.city} until {time(shop.pickupCutoffHour)}. Confirmed cash pickups are held until 8 PM today. To switch to delivery, ask before 8 PM and pay the revised total online before dispatch.</dd></div>
-          <div><dt>Delivery</dt><dd>You cover the courier fee. No COD. {s.deliveryAreas}, {s.deliveryFee}, paid online. Same-day orders depend on rider availability and can go out until {time(shop.deliveryCutoffHour)}.</dd></div>
-          <div><dt>Paying</dt><dd>We confirm stock and your total in Messenger. Pay online within {shop.payWithinMinutes}{'\u00a0'}minutes of our reply.</dd></div>
-          <div><dt>Product condition</dt><dd>If we spot a torn box or a missing piece, we’ll show you a photo, explain exactly what’s missing and confirm the price before you decide. Spare parts may not be available separately. We don’t accept returns for a change of mind.</dd></div>
+          <div><dt>Pick-up</dt><dd>Confirmed cash pickups are held until 8 PM the same day. To switch to delivery, ask before 8 PM and pay the revised total online before dispatch.</dd></div>
+          <div><dt>Delivery</dt><dd>You cover delivery and shipping fees. We don’t offer COD. You may book your own rider through an app that lets them pay us in full at pickup. You then reimburse the rider on delivery.</dd></div>
+          <div><dt>Payment</dt><dd>We accept cash for same-day pickup, MariBank and bank transfers. For pickup tomorrow or later, full payment reserves your toys. Pay online within {shop.payWithinMinutes}{'\u00a0'}minutes of our reply.</dd></div>
+          <div><dt>Change of mind</dt><dd>We don’t accept cancellations, returns or exchanges for a change of mind. Please contact us if anything arrives damaged or incomplete.</dd></div>
         </dl>
       </details>
     </section>

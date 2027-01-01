@@ -169,43 +169,18 @@ export const api = {
     return request('/rest/v1/rpc/can_request_quantity', { method: 'POST', body: { p_variant_id: variantId, p_quantity: quantity }, public: true })
   },
   async adminProducts() {
-    return request('/rest/v1/products?select=*,product_codes(code),product_variants(*,variant_codes(code),inventory(*))&order=name.asc')
+    const rows = await request('/rest/v1/products?select=*,product_codes(code),product_variants(*,variant_codes(code),inventory(*))&order=name.asc')
+    const many = x => x == null ? [] : Array.isArray(x) ? x : [x]
+    return rows.map(p => ({...p, product_codes:many(p.product_codes),
+      product_variants:many(p.product_variants).filter(v=>v.active!==false).sort((a,b)=>a.sort_order-b.sort_order)
+        .map(v=>({...v,inventory:many(v.inventory),variant_codes:many(v.variant_codes)}))}))
   },
-  async saveProduct(product, variants, existingId) {
-    const { product_code, ...productData } = product
-    const publishStatus = productData.status
-    const draftData = { ...productData, status: 'hidden' }
-    const saved = await request(`/rest/v1/products${existingId ? `?id=eq.${existingId}` : ''}`, {
-      method: existingId ? 'PATCH' : 'POST',
-      body: draftData,
-      prefer: 'return=representation',
-    })
-    const row = saved[0]
-    await request('/rest/v1/product_codes', { method: 'POST', body: { product_id: row.id, code: product_code }, prefer: 'resolution=merge-duplicates,return=minimal' })
-    const current = existingId ? await request(`/rest/v1/product_variants?select=id&product_id=eq.${row.id}`) : []
-    const keep = new Set()
-    for (const variant of variants) {
-      const record = { product_id: row.id, name: variant.name, detail: variant.detail, price: Number(variant.price), photo_url: variant.photo_url || null, sort_order: variant.sort_order, active: true }
-      const variantRow = variant.id
-        ? (await request(`/rest/v1/product_variants?id=eq.${variant.id}`, { method: 'PATCH', body: record, prefer: 'return=representation' }))[0]
-        : (await request('/rest/v1/product_variants', { method: 'POST', body: record, prefer: 'return=representation' }))[0]
-      keep.add(variantRow.id)
-      await request('/rest/v1/variant_codes', { method: 'POST', body: { variant_id: variantRow.id, code: variant.variant_code }, prefer: 'resolution=merge-duplicates,return=minimal' })
-      const inventory = {
-        variant_id: variantRow.id,
-        purchase_cost_yuan: Number(variant.purchase_cost_yuan),
-        yuan_to_peso: Number(variant.yuan_to_peso),
-        purchase_cost: Math.round(Number(variant.purchase_cost_yuan) * Number(variant.yuan_to_peso)),
-      }
-      if (!variant.id) inventory.stock_on_hand = Number(variant.stock_on_hand)
-      await request('/rest/v1/inventory', { method: 'POST', body: inventory, prefer: 'resolution=merge-duplicates,return=minimal' })
-    }
-    for (const old of current) {
-      if (!keep.has(old.id)) await request(`/rest/v1/product_variants?id=eq.${old.id}`, { method: 'PATCH', body: { active: false } })
-    }
-    await request(`/rest/v1/products?id=eq.${row.id}`, { method: 'PATCH', body: { status: publishStatus } })
-    return row
+  saveProduct(p,options,pid=null) {
+    return request('/rest/v1/rpc/save_listing',{method:'POST',body:{pid,p,options}})
   },
+  preview(){return request('/rest/v1/rpc/visible_preview',{method:'POST',body:{},public:true})},
+  ownerPreview(){return request('/rest/v1/batch_preview?select=content')},
+  savePreview(content){return request('/rest/v1/batch_preview',{method:'POST',body:{singleton:true,content},prefer:'resolution=merge-duplicates,return=minimal'})},
   cleanup(ids, action, reason) {
     return request('/rest/v1/rpc/manage_order_cleanup', { method: 'POST', body: { p_ids: ids, p_action: action, p_reason: reason } })
   },
@@ -240,9 +215,13 @@ export const api = {
   async addExpense(expense) {
     return request('/rest/v1/expenses', { method: 'POST', body: expense, prefer: 'return=minimal' })
   },
-  async uploadPhoto(file) {
+  async uploadPhoto(file,video=false) {
+    if(video){
+      if(!['video/mp4','video/webm'].includes(file.type)||file.size>50*1024*1024) throw new Error('Choose an MP4 or WebM up to 50 MB.')
+    } else {
     if (!['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(file.type)) throw new Error('Upload a JPG, PNG, WebP or AVIF photo.')
     if (file.size > 10 * 1024 * 1024) throw new Error('Photos must be smaller than 10 MB.')
+    }
     const active = await freshSession()
     if (!active?.access_token) throw new Error('Your admin session expired. Sign in again before uploading photos.')
     const name = `${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '-')}`
@@ -258,4 +237,3 @@ export const api = {
     return `${BASE()}/storage/v1/object/public/product-photos/${name}`
   },
 }
-

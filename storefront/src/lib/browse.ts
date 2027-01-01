@@ -1,10 +1,11 @@
 import type {Product} from './types'
 export const budgets=['₱150 and below','₱151–₱250','₱251–₱350','₱351–₱500','Above ₱500']
-export const groups=['Baby & Sensory Toys','Wooden Toys','Puzzles & Brain Games','Books & Flash Cards','Arts & Crafts','Building & Construction','Pretend Play','Math & Science','Musical Toys']
-const tests=[/baby|sensory|rattle/i,/wood/i,/puzz|brain|tetris/i,/book|flash.?card/i,/art|craft|marker|painting/i,/build|construct|blocks/i,/pretend|food|salad/i,/math|science|ten frame/i,/music|xylophone/i]
+export const groups=['Baby & Sensory Toys','Wooden Toys','Puzzles & Brain Games','Books & Flash Cards','Arts & Crafts','Building & Construction','Pretend Play','Math & Science','Musical Toys','Busy Boards & Fine Motor','Vehicles & Active Play','Bestseller','Back in Stock']
 export function matches(p:Product,group:string){
-  if(!group || p.group===group)return true
-  return tests[groups.indexOf(group)]?.test([p.group,p.name,p.materials].join(' '))??false
+ if(!group)return true
+ if(group==='Bestseller')return p.badge==='Best Seller'
+ if(group==='Back in Stock')return p.badge===group && p.price!==null
+ return p.group===group
 }
 export function inRange(n:number,b:string){
   if(!b)return true

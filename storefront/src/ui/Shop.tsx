@@ -3,16 +3,16 @@ import {track} from '../lib/catalog'
 import { useState, useLayoutEffect, useRef } from 'react'
 import { catalogStatus, pricesVary, products } from '../config/products'
 import { useBasket } from '../lib/basket'
-import { filters, fits, setFilter, useFilter, type Filter } from '../lib/filter'
+import { fits, setFilter, useFilter } from '../lib/filter'
 import { flyToBasket } from '../lib/fly'
 import { messengerLink } from '../lib/message'
-import { transition } from '../lib/router'
+
 import type { Product } from '../lib/types'
 import { AddOrStep, Price, Tile } from './bits'
 
 export function Shop() {
   const filter = useFilter()
-  const bar = useRef<HTMLDivElement>(null)
+
   const grid = useRef<HTMLUListElement>(null)
   const [age,setAge] = useState('')
   const [query,setQuery] = useState('')
@@ -32,48 +32,10 @@ export function Shop() {
     window.addEventListener('available',show)
     return ()=>window.removeEventListener('available',show)
   },[])
-  // The pill's front edge leads and its back edge catches up, so it reads as one thing sliding.
-  useLayoutEffect(() => {
-    const place = () => {
-      const el = bar.current
-      const on = el?.querySelector<HTMLElement>('[aria-pressed="true"]')
-      if (!el || !on) return
-      const left = on.offsetLeft
-      // Measured from the visible box, so it goes negative for tabs scrolled out of view.
-      const right = el.clientWidth - left - on.offsetWidth
-      const before = el.style.getPropertyValue('--l')
-      // No slide the first time: until then the chosen tab colours itself.
-      if (before) el.dataset.dir = left > parseFloat(before) ? 'right' : 'left'
-      el.dataset.ready = ''
-      el.style.setProperty('--l', `${left}px`)
-      el.style.setProperty('--r', `${right}px`)
-    }
-    place()
-    document.fonts?.ready.then(place)
-    addEventListener('resize', place)
-    return () => removeEventListener('resize', place)
-  }, [filter])
-
-  const choose = (id: Filter) => {
-    if (id === filter) return
-    grid.current?.classList.add('reflow')
-    void transition(() => setFilter(id)).then(() => grid.current?.classList.remove('reflow'))
-  }
-
   return (
     <section className="shop" id="shop" aria-labelledby="shop-title">
       <div className="shop-head">
         <h2 id="shop-title">Toys</h2>
-        <div className="tabs-wrap">
-          <div className="tabs" ref={bar} role="group" aria-label="Filter toys">
-            <span className="pill" aria-hidden="true" />
-            {filters.map((t) => (
-              <button key={t.id} type="button" aria-pressed={filter === t.id} onClick={(e) => { setGroup('');setRange('');setBudget('');choose(t.id); e.currentTarget.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }) }}>
-                {t.name}
-              </button>
-            ))}
-          </div>
-        </div>
         <p className="sr" role="status">{shown.length} toys</p>
       </div>
       <div className="find-toys">
@@ -85,7 +47,7 @@ export function Shop() {
         <label>Budget <select value={range} onChange={e=>{setRange(e.target.value);setBudget(e.target.value);if(filter==='budget')setFilter('all')}}><option value="">All prices</option>{budgets.map((x,i)=><option key={x} value={i}>{x}</option>)}</select></label>
         <label><input type="checkbox" checked={available} onChange={e=>only(e.target.checked)}/> In stock only</label>
         <input type="search" aria-label="Search toys" placeholder="Toy name or code" value={query} onChange={e=>setQuery(e.target.value)} />
-        <span aria-live="polite">{shown.length} results</span>
+        <span aria-live="polite">{shown.length} {shown.length===1?'result':'results'}</span>
         <button className="link" onClick={reset}>Clear filters</button>
       </div>
       {age && <p className="hint">Check the minimum age on each toy for your child’s exact age.</p>}

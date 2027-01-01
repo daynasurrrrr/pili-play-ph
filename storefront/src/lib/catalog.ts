@@ -28,16 +28,16 @@ export function adaptCatalog(rows: LiveProduct[]): Product[] {
       return {stock:row.status==='coming_soon'?'Coming Soon':buyable(v)?v.remaining?`Only ${v.remaining} left!`:'In Stock':v.held?'Temporarily Reserved':'Sold Out',limit:v.remaining,code:v.option_code,id:v.id, name:v.name, detail:v.detail, price:buyable(v) ? v.price : null, tile:art, pick:v.photo_url ?? old?.pick ?? ''}
     })
     // Always map real variant UUIDs; keep single-option Kit cards visually unchanged.
-    const single = variants.length === 1 && !original?.variants
+    const single = variants.length === 1
     const categoryName = tidy(row.category)
     const category = categoryName.includes('puzzle') ? 'puzzles' : categoryName.includes('pretend') ? 'pretend' : /art|building|making/.test(categoryName) ? 'making' : original?.category ?? 'learning'
-    const gallery=list(row.gallery).filter(x=>x.startsWith('https://')).slice(0,4).map(src=>({src,alt:row.name}))
-    return {dbId:row.id,group:row.category,code:row.variants[0]?.code,skills:list(row.skills),materials:row.materials,demo:row.demo?.startsWith('https://')?row.demo:undefined,badge:row.badge,limit:single?variants[0]?.limit:undefined,id:original?.id ?? row.id, dbVariantId:single ? variants[0]?.id : undefined, name:row.name, price:cheapest, category,
+    const gallery=list(row.gallery).filter(x=>x.startsWith('https://')).map(src=>({src,alt:row.name}))
+    return {dbId:row.id,group:categoryName==='blocks'||(categoryName==='puzzles'&&tidy(row.name)==='diy building blocks')?'Building & Construction':categoryName==='arts'?'Arts & Crafts':categoryName==='puzzles'?'Puzzles & Brain Games':row.category,code:row.variants[0]?.code,skills:list(row.skills),materials:row.materials,demo:row.demo?.startsWith('https://')?row.demo:undefined,badge:row.badge,limit:single?variants[0]?.limit:undefined,id:original?.id ?? row.id, dbVariantId:single ? variants[0]?.id : undefined, name:row.name, price:cheapest, category,
       blurb:row.description ?? '', includes:list(row.contents), preview:row.status === 'coming_soon', minMonths:row.min_age_months ?? undefined,
       age:row.min_age_months == null ? undefined : row.age_label?.trim() || (row.min_age_months < 12 || row.min_age_months % 12 ? row.min_age_months+' months+' : (row.min_age_months/12)+' years+'), safety:row.warnings || undefined,
       facts:row.status === 'coming_soon' ? 'Coming soon · Expected January 2027' : cheapest === null ? variants.some(v=>v.stock==='Temporarily Reserved')?'Temporarily Reserved':'Sold Out' : variants.length===1?variants[0]!.stock!:'In Stock',
       tile:variants.find(v=>v.price===cheapest)?.tile ?? original?.tile ?? variants[0]?.tile ?? fallbackArt(undefined,row.name), round:original?.round, wide:row.variants.some(v=>v.photo_url) ? undefined : original?.wide,
-      photos:gallery.length?gallery:row.variants.some(v=>v.photo_url) ? [] : original?.photos ?? [], variantLabel:original?.variantLabel ?? 'Option', variants:single ? undefined : variants}
+      photos:gallery.length?gallery:row.variants.some(v=>v.photo_url) ? [] : original?.photos ?? [], variantLabel:variants.every(v=>/pcs|pieces/i.test(v.name))?'Choose a set':'Choose an option', variants:single ? undefined : variants}
   })
 }
 /** Empty catalog still displays Kit's artwork as clearly identified inquiry-only previews, not stock. */

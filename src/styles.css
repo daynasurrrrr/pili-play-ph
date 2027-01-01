@@ -318,3 +318,14 @@ h1, h2, h3 { font-family: var(--display); line-height: 1.06; letter-spacing: -0.
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
 }
+[data-preview-desc],#sample p{white-space:pre-wrap;overflow-wrap:anywhere}
+#preview-form,#preview-rows{display:grid;gap:1rem;min-width:0}
+#preview-form input[type=checkbox]{width:auto}
+#preview-rows,#sample{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:1rem}
+#sample :is(p,h3){grid-column:1/-1}
+#sample article{background:#fff5e9;border-radius:1rem;padding:1rem}
+#sample img:not([hidden]){display:block;margin-bottom:.5rem}
+#preview-form fieldset{min-width:0}
+.metric-grid article{min-height:4.75rem;padding:.65rem .85rem;gap:.3rem}
+.metric-grid article strong{font-size:1.5rem}
+@media(min-width:1200px){.metric-grid{grid-template-columns:repeat(5,minmax(0,1fr))}.admin-heading h1{font-size:2rem}}

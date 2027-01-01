@@ -35,7 +35,7 @@ export function Footer() {
           <h2>Help</h2>
           <ul>
             <li><a href="#how-to-order">How to order</a></li>
-            <li><a href="#delivery" onClick={openRules}>Delivery and returns</a></li>
+            <li><a href="#delivery" onClick={openRules}>Delivery and pick-up</a></li>
           </ul>
         </nav>
         <div>
@@ -69,4 +69,3 @@ function Copyright() {
     </p>
   )
 }
-

@@ -250,7 +250,7 @@ function submittedPage() {
 
 function adminShell(content) {
   return `<div class="admin-shell"><aside class="admin-sidebar"><a class="admin-brand" href="#/"><img class="brand-mark-image" src="./assets/mark.svg" alt=""><span>Owner dashboard</span></a>
-    <nav aria-label="Owner dashboard">${[['dashboard', 'Overview'], ['products', 'Products & stock'], ['orders', 'Orders'], ['reports', 'Sales & expenses']].map(([id, label]) => `<button data-admin-tab="${id}" class="${state.adminTab === id ? 'active' : ''}">${label}</button>`).join('')}</nav>
+    <nav aria-label="Owner dashboard">${[['dashboard', 'Overview'], ['products', 'Products & stock'], ['preview','Batch preview'], ['orders', 'Orders'], ['reports', 'Sales & expenses']].map(([id, label]) => `<button data-admin-tab="${id}" class="${state.adminTab === id ? 'active' : ''}">${label}</button>`).join('')}</nav>
     <button class="admin-signout" data-action="logout">Log out</button></aside><main class="admin-main">${content}</main></div>`
 }
 
@@ -271,6 +271,8 @@ async function loadAdmin() {
   try {
     await api.verifyAdmin()
     const [products, orders, expenses, adjustments, counts] = await Promise.all([api.adminProducts(), api.adminOrders(), api.expenses(), api.inventoryAdjustments(),api.counts().catch(()=>[])])
+    if (attempt !== adminLoad || !api.currentSession()) return
+    state.preview=await api.ownerPreview().then(rows=>rows[0]?.content??defaultPreview).catch(()=>null)
     if (attempt !== adminLoad || !api.currentSession()) return
     state.counts = counts
     state.adminProducts = products
@@ -310,8 +312,8 @@ function productsPage() {
   return `<header class="admin-heading"><div><p class="eyebrow">Owner controls</p><h1>Products & stock</h1></div><button class="button" data-action="new-product">+ Add product</button></header>
     <div class="admin-panel"><p class="panel-note">Costs and exact stock are visible only in your signed-in admin account. Customers see availability labels, not counts.</p>
     ${state.adminProducts.length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Product / option</th><th>Code</th><th>Stock</th><th>Reserved</th><th>Available</th><th>Cost</th><th>Price</th><th>Status</th><th></th></tr></thead><tbody>${state.adminProducts.flatMap((product) => (product.product_variants || []).map((variant) => {
-      const inventory = variant.inventory?.[0] || { stock_on_hand: 0, reserved: 0, purchase_cost: 0, purchase_cost_yuan: 0, yuan_to_peso: 0 }
-      return `<tr><td><strong>${esc(product.name)}</strong><small>${esc(variant.name)}</small></td><td>${esc(variant.variant_codes?.[0]?.code || '—')}</td><td>${inventory.stock_on_hand}</td><td>${inventory.reserved}</td><td><strong>${inventory.stock_on_hand - inventory.reserved}</strong></td><td><span>${peso(inventory.purchase_cost)}</span><small>¥${esc(inventory.purchase_cost_yuan)} × ₱${esc(inventory.yuan_to_peso)}</small></td><td>${peso(variant.price)}</td><td><span class="status-tag ${esc(product.status)}">${esc(product.status.replace('_', ' '))}</span></td><td><button class="text-button" data-action="edit-product" data-id="${esc(product.id)}">Edit</button><button class="text-button" data-action="adjust-stock" data-id="${esc(variant.id)}" data-stock="${esc(inventory.stock_on_hand)}">Adjust stock</button></td></tr>`
+      const inventory = variant.inventory?.[0] || { stock_on_hand: 0, reserved: 0, purchase_cost: 0 }
+      return `<tr><td><strong>${esc(product.name)}</strong><small>${esc(variant.name)}</small></td><td>${esc(variant.variant_codes?.[0]?.code || '—')}</td><td>${inventory.stock_on_hand}</td><td>${inventory.reserved}</td><td><strong>${inventory.stock_on_hand - inventory.reserved}</strong></td><td><span>${peso(inventory.purchase_cost)}</span></td><td>${peso(variant.price)}</td><td><span class="status-tag ${esc(product.status)}">${esc(product.status.replace('_', ' '))}</span></td><td><button class="text-button" data-action="edit-product" data-id="${esc(product.id)}">Edit</button></td></tr>`
     })).join('')}</tbody></table></div>` : '<p class="empty-admin">No products yet. Add the verified products and quantities before making them available to customers.</p>'}
     ${state.adjustments.length ? `<div class="adjustment-history"><h2>Recent stock changes</h2><div class="table-wrap"><table class="data-table"><thead><tr><th>When</th><th>Product / option</th><th>Change</th><th>Reason</th></tr></thead><tbody>${state.adjustments.map((adjustment) => {
       const match = state.adminProducts.flatMap((product) => (product.product_variants || []).map((variant) => ({ product, variant }))).find(({ variant }) => variant.id === adjustment.variant_id)
@@ -387,27 +389,34 @@ function reportsPage() {
 function adminContent() {
   if (!api.isConfigured()) return `<main class="login-screen"><a class="back-link" href="#/">← Customer shop</a><section class="login-card"><span class="brand-mark">P</span><p class="eyebrow">Almost ready</p><h1>Admin setup needed.</h1><p>Connect the Supabase project and run the secure database setup before signing in. Follow the step-by-step guide in the repository README.</p></section></main>`
   if (!api.currentSession() || !state.admin) return loginPage()
-  const content = state.adminTab === 'products' ? productsPage()
+  const content = state.adminTab==='preview'?previewEditor():state.adminTab === 'products' ? productsPage()
     : state.adminTab === 'orders' ? ordersPage()
       : state.adminTab === 'reports' ? reportsPage()
         : dashboardPage()
   return adminShell(`${state.error ? toast(state.error) : ''}${state.notice ? toast(state.notice, true) : ''}${content}`)
 }
 
+const categories=['Baby & Sensory Toys','Wooden Toys','Puzzles & Brain Games','Books & Flash Cards','Arts & Crafts','Building & Construction','Pretend Play','Math & Science','Musical Toys','Busy Boards & Fine Motor','Vehicles & Active Play']
+function suggested(code){
+ const n=Number(/^PP-(\d{3})[A-Z]?$/i.exec(code.trim())?.[1])
+ return categories[[[15,20,31,32,36,45,52,53,54],[3,33],[5,24,25,49,59,60,61,65,66,68],[6,14,16,17,18,19,23,29,30,34,37,39,41,43,57],[1,11,21,22,38,40,46,58,62,63,64,67,69,70,71],[2,26,35],[27,28,47],[4,42,44,48,50,51],[],[12],[55,56]].findIndex(g=>g.includes(n))]||''
+}
 function productForm(product = null) {
   const variants = product?.product_variants?.length ? product.product_variants : [{
-    name: 'Standard', detail: '', price: '', variant_code: '', stock_on_hand: 0, purchase_cost_yuan: 0, yuan_to_peso: 0, photo_url: '', sort_order: 0,
+    name: 'Standard', detail: '', price: '', variant_code: '', stock_on_hand: 0,  photo_url: '', sort_order: 0,
   }]
-  const getInventory = (variant) => variant.inventory?.[0] || { stock_on_hand: 0, reserved: 0, purchase_cost: 0, purchase_cost_yuan: 0, yuan_to_peso: 0 }
+  const getInventory = (variant) => variant.inventory?.[0] || { stock_on_hand: 0, reserved: 0, purchase_cost: 0 }
   return `<div class="modal-backdrop" data-action="close-modal"><section class="editor-modal" role="dialog" aria-modal="true" aria-labelledby="product-editor-title">
     <header><div><p class="eyebrow">${product ? 'Edit catalog listing' : 'New listing'}</p><h2 id="product-editor-title">${product ? 'Edit product' : 'Add product'}</h2></div><button class="icon-button" data-action="close-modal" aria-label="Close">×</button></header>
     <form id="product-form" data-id="${esc(product?.id || '')}">
-      <div class="form-grid"><label>Product name<input required name="name" value="${esc(product?.name || '')}"></label><label>Product code<input required name="product_code" value="${esc(product?.product_codes?.[0]?.code || '')}" pattern="[A-Za-z0-9._-]+" title="Use letters, numbers, dot, dash or underscore."></label>
-      <label>Category<input required name="category" value="${esc(product?.category || '')}" placeholder="Learning, Puzzles…"></label><label>Batch<input name="batch" value="${esc(product?.batch || '')}" placeholder="Batch 1"></label>
+      <div class="form-grid"><label>Product name<input required name="name" value="${esc(product?.name || '')}"></label><label>Product code<input required name="product_code" value="${esc(product?.product_codes?.[0]?.code || '')}" pattern="[A-Za-z0-9._\\-]+" title="Use letters, numbers, dot, dash or underscore."></label>
+      <label>Category<input required name="category" list="categories" value="${esc((['Arts','Puzzles'].includes(product?.category) && suggested(product.product_codes?.[0]?.code||'')) || product?.category || '')}" placeholder="Choose a category"><datalist id="categories">${categories.map(c=>`<option value="${c}"></option>`).join('')}</datalist></label><label>Batch<input name="batch" value="${esc(product?.batch || '')}" placeholder="Batch 1"></label>
       <label>Minimum age (months)<input name="min_age_months" type="number" min="0" value="${esc(product?.min_age_months ?? '')}" placeholder="Leave blank if unverified"></label>
       <label>Age label<input name="age_label" value="${esc(product?.age_label || '')}" placeholder="e.g. 3+"></label><label>Product status<select name="status"><option value="hidden" ${product?.status === 'hidden' || !product ? 'selected' : ''}>Hidden</option><option value="in_stock" ${product?.status === 'in_stock' ? 'selected' : ''}>In stock</option><option value="coming_soon" ${product?.status === 'coming_soon' ? 'selected' : ''}>Coming soon</option><option value="archived" ${product?.status === 'archived' ? 'selected' : ''}>Archived</option></select></label></div>
       <p>Use the manufacturer’s age and warnings. Leave unverified fields blank.</p>
-      ${[['contents','In the box · one item per line'],['skills','Skills to practice · one per line'],['materials','Material and quantity'],['gallery','Extra photo URLs · HTTPS, one per line, up to four'],['demo','Demo video URL · HTTPS']].map(([k,label])=>`<label>${label}<textarea name="${k}" rows="2">${esc(product?.[k]||'')}</textarea></label>`).join('')}
+      <label>Extra photos · up to 10 MB each<input type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif" name="gallery_files"></label>
+      <label>One demo video · up to 50 MB, replaces existing video<input type="file" accept="video/mp4,video/webm" name="video_file"></label>
+      ${[['contents' ,'In the box · one item per line'],['skills','Skills to practice · one per line'],['materials','Material and quantity'],['gallery','Extra photo URLs · HTTPS, one per line, delete a line to remove'],['demo','Demo video URL · HTTPS']].map(([k,label])=>`<label>${label}<textarea name="${k}" rows="2">${esc(product?.[k]||'')}</textarea></label>`).join('')}
       <label>Highlight<select name="badge"><option value="">None</option>${['New Arrival','Back in Stock','Best Seller'].map(b=>`<option ${product?.badge===b?'selected':''}>${b}</option>`).join('')}</select></label>
       <label>Description<textarea name="description" rows="3">${esc(product?.description || '')}</textarea></label><label>Safety warnings<textarea name="warnings" rows="2">${esc(product?.warnings || '')}</textarea></label>
       <div class="variant-editor-head"><div><h3>Sellable options</h3><p>Each color/design/size has its own code, price and stock.</p></div><button type="button" class="button small outline" data-action="add-variant">+ Add option</button></div>
@@ -421,10 +430,9 @@ function productForm(product = null) {
 
 function variantEditor(variant, inventory, index) {
   return `<fieldset class="variant-row"><legend>Option ${index + 1}</legend><input type="hidden" name="variant_id" value="${esc(variant.id || '')}">
-    <div class="form-grid"><label>Option name<input required name="variant_name" value="${esc(variant.name || '')}" placeholder="Blue / 80 pieces"></label><label>Option code<input required name="variant_code" value="${esc(variant.variant_codes?.[0]?.code || variant.variant_code || '')}" pattern="[A-Za-z0-9._-]+"></label>
-    <label>Price (₱)<input required name="price" type="number" min="0" step="1" value="${esc(variant.price ?? '')}"></label><label>Purchase cost (¥)<input required name="purchase_cost_yuan" type="number" min="0" step="0.01" value="${esc(inventory.purchase_cost_yuan ?? 0)}"></label>
-    <label>¥ → ₱ exchange rate<input required name="yuan_to_peso" type="number" min="0" step="0.0001" value="${esc(inventory.yuan_to_peso ?? 0)}"></label>
-    <label>Sellable stock${variant.id ? ' · adjust from inventory table' : ''}<input required name="stock_on_hand" type="number" min="${esc(inventory.reserved || 0)}" step="1" value="${esc(inventory.stock_on_hand ?? 0)}" ${variant.id ? 'readonly' : ''}></label><label>Option detail<input name="detail" value="${esc(variant.detail || '')}"></label>
+    <div class="form-grid"><label>Option name<input required name="variant_name" value="${esc(variant.name || '')}" placeholder="Blue / 80 pieces"></label><label>Option code<input required name="variant_code" value="${esc(variant.variant_codes?.[0]?.code || variant.variant_code || '')}" pattern="[A-Za-z0-9._\\-]+"></label>
+    <label>Price (₱)<input required name="price" type="number" min="0" step="1" value="${esc(variant.price ?? '')}"></label><label>Unit cost (₱)<input required name="purchase_cost" type="number" min="0" step="1" value="${esc(inventory.purchase_cost ?? 0)}"></label>
+    <label>Sellable stock (including reserved)<input required name="stock_on_hand" type="number" min="${esc(inventory.reserved || 0)}" step="1" value="${esc(inventory.stock_on_hand ?? 0)}" ></label><label>Option detail<input name="detail" value="${esc(variant.detail || '')}"></label>
     <label class="photo-upload">Product photo<input type="file" name="photo_file" accept="image/*"><input type="hidden" name="photo_url" value="${esc(variant.photo_url || '')}"><span data-photo-status>${variant.photo_url ? 'Photo uploaded' : 'Choose a photo to upload when saving.'}</span></label>
     <button type="button" class="text-button danger-text" data-action="remove-variant">Remove option</button></div></fieldset>`
 }
@@ -529,6 +537,7 @@ function mountChallenge() {
   }).catch(() => { if (target.isConnected) status.textContent = 'Verification unavailable. Refresh and try again.' })
 }
 function render() {
+  queueMicrotask(samplePreview)
   if (challengeWidget !== undefined) { window.turnstile?.remove(challengeWidget); challengeWidget = undefined }
   challengeToken = ''
   if (state.page === 'home') app.innerHTML = homePage()
@@ -616,7 +625,7 @@ document.addEventListener('click', async (event) => {
     if (modal && (event.target === button || event.target === modal)) modal.remove()
   } else if (action === 'add-variant') {
     const rows = document.querySelector('.variant-rows')
-    rows.insertAdjacentHTML('beforeend', variantEditor({ name: '', variant_code: '', price: '', detail: '', stock_on_hand: 0, purchase_cost_yuan: 0, yuan_to_peso: 0 }, { stock_on_hand: 0, purchase_cost_yuan: 0, yuan_to_peso: 0 }, rows.children.length))
+    rows.insertAdjacentHTML('beforeend', variantEditor({ name: '', variant_code: '', price: '', detail: '', stock_on_hand: 0 }, { stock_on_hand: 0 }, rows.children.length))
   } else if (action === 'remove-variant') {
     if (document.querySelectorAll('.variant-row').length > 1) button.closest('.variant-row').remove()
   } else if (action === 'folder') {
@@ -652,24 +661,6 @@ document.addEventListener('click', async (event) => {
       state.error = `Released ${count} expired ${count === 1 ? 'hold' : 'holds'}.`
       render()
     } catch (error) { state.error = error.message; render() }
-  } else if (action === 'adjust-stock') {
-    const current = Number(button.dataset.stock)
-    const rawStock = prompt('Enter the new physical stock count (sellable units).', String(current))
-    if (rawStock !== null) {
-      const stock = Number(rawStock)
-      if (!Number.isInteger(stock) || stock < 0) {
-        state.error = 'Stock must be a whole number of zero or more.'
-        render()
-      } else {
-        const reason = prompt('Why is the stock changing? (e.g. restock, walk-in sale, damaged item)')
-        if (reason !== null) {
-          try {
-            await api.adjustInventory(id, stock, reason)
-            await loadAdmin()
-          } catch (error) { state.error = error.message; render() }
-        }
-      }
-    }
   } else if (action === 'extend-hold') {
     const answer = prompt('How many additional minutes? (Cash holds cannot extend past 8 PM.)', '30')
     if (answer !== null) {
@@ -700,10 +691,10 @@ document.addEventListener('click', async (event) => {
   } else if (action === 'export-orders') {
     downloadCsv('pili-play-orders.csv', [['Order', 'Customer', 'Phone', 'Status', 'Subtotal', 'Delivery fee', 'Discount', 'Created'], ...state.orders.map((order) => [order.order_code, order.customer_name, order.phone, order.status, order.subtotal, order.delivery_fee, order.discount, order.created_at])])
   } else if (action === 'export-inventory') {
-    const rows = [['Product', 'Product code', 'Option', 'Option code', 'Stock', 'Reserved', 'Cost (Yuan)', 'Yuan to Peso', 'Cost (Peso)', 'Price']]
+    const rows = [['Product', 'Product code', 'Option', 'Option code', 'Stock', 'Reserved', 'Cost (Peso)', 'Price']]
     state.adminProducts.forEach((product) => (product.product_variants || []).forEach((variant) => {
       const inventory = variant.inventory?.[0] || {}
-      rows.push([product.name, product.product_codes?.[0]?.code, variant.name, variant.variant_codes?.[0]?.code, inventory.stock_on_hand, inventory.reserved, inventory.purchase_cost_yuan, inventory.yuan_to_peso, inventory.purchase_cost, variant.price])
+      rows.push([product.name, product.product_codes?.[0]?.code, variant.name, variant.variant_codes?.[0]?.code, inventory.stock_on_hand, inventory.reserved, inventory.purchase_cost, variant.price])
     }))
     downloadCsv('pili-play-inventory.csv', rows)
   }
@@ -746,6 +737,10 @@ document.addEventListener('change', (event) => {
 })
 
 document.addEventListener('input', (event) => {
+  if(event.target.name==='product_code'){
+    const field=event.target.form.elements.category
+    if(!field.value||field.value===field.dataset.auto) field.value=field.dataset.auto=suggested(event.target.value)
+  }
   if (event.target.matches('[data-filter="search"]')) {
     state.search = event.target.value
     const position = event.target.selectionStart
@@ -764,6 +759,7 @@ document.addEventListener('submit', async (event) => {
   event.preventDefault()
   const form = event.target
   const data = new FormData(form)
+  if(form.id==='preview-form')return savePreview(form)
   if (form.id === 'login-form') {
     const button = form.querySelector('button[type="submit"],button:not([type])')
     button.disabled = true
@@ -817,6 +813,10 @@ document.addEventListener('submit', async (event) => {
     state.loading = false
     render()
   } else if (form.id === 'product-form') {
+    const submit=form.querySelector('[type=submit]')
+    if(submit.disabled)return
+    submit.disabled=true
+    submit.textContent='Saving…'
     const id = form.dataset.id || undefined
     try {
       const variants = [...form.querySelectorAll('.variant-row')].map((row, index) => ({
@@ -825,8 +825,8 @@ document.addEventListener('submit', async (event) => {
         detail: row.querySelector('[name="detail"]').value.trim(),
         variant_code: row.querySelector('[name="variant_code"]').value.trim(),
         price: row.querySelector('[name="price"]').value,
-        purchase_cost_yuan: row.querySelector('[name="purchase_cost_yuan"]').value,
-        yuan_to_peso: row.querySelector('[name="yuan_to_peso"]').value,
+        purchase_cost: row.querySelector('[name=purchase_cost]').value,
+        original: row.querySelector('[name=stock_on_hand]').defaultValue,
         stock_on_hand: row.querySelector('[name="stock_on_hand"]').value,
         photo_url: row.querySelector('[name="photo_url"]').value,
         photo_file: row.querySelector('[name="photo_file"]').files[0],
@@ -841,14 +841,18 @@ document.addEventListener('submit', async (event) => {
       for (const variant of variants) {
         if (variant.photo_file) variant.photo_url = await api.uploadPhoto(variant.photo_file)
         delete variant.photo_file
-        if (Number(variant.purchase_cost_yuan) > 0 && Number(variant.yuan_to_peso) <= 0) throw new Error('Enter a valid Yuan-to-Peso exchange rate for each item with a Yuan cost.')
       }
-      if (product.status === 'in_stock' && variants.every((variant) => Number(variant.stock_on_hand) <= 0)) throw new Error('Set positive stock before publishing an item as in stock.')
+      const gallery=product.gallery.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)
+      for(const file of data.getAll('gallery_files')) if(file.size) gallery.push(await api.uploadPhoto(file))
+      product.gallery=[...new Set(gallery)].join('\n')
+      const video=data.get('video_file')
+      if(video.size) product.demo=await api.uploadPhoto(video,true)
       await api.saveProduct(product, variants, id)
       document.querySelector('.modal-backdrop')?.remove()
       state.notice = `${product.name} saved.`
       await loadAdmin()
     } catch (error) { state.error = error.message; modalError(error.message) }
+    finally {submit.disabled=false;submit.textContent='Save product'}
   } else if (form.id === 'confirm-form') {
     try {
       const fee = data.get('delivery_fee') === '' ? null : Number(data.get('delivery_fee'))
@@ -878,4 +882,90 @@ addEventListener('keydown', (event) => {
   if (event.target instanceof HTMLElement && event.target.matches('input, textarea, select, [contenteditable="true"]')) return
   playNote(Number(event.key) - 1)
 })
+const defaultPreview={visible:true,label:'Batch 2 · January 2027',heading:'Something new is coming!',intro:'Prices and availability will be announced on arrival.',items:['Baby Vision Cards','Rainbow Spinning Stacker','Talking Flash Cards','Busy Books','208-Piece Art Sets','Solar System Painting Kit','8-in-1 Wooden Learning Set'].map(name=>({name,visible:true,photo:''}))}
+function previewRow(item){
+ return `<fieldset class="variant-row">
+ <label>Toy name<input required name="toy" value="${esc(item.name)}"></label>
+ <label><input type="checkbox" name="show" ${item.visible?'checked':''}> Show this toy</label>
+ <img alt="" width="125" ${item.photo?`src="${esc(item.photo)}"`:'hidden'}>
+ <input type="hidden" name="photo" value="${esc(item.photo)}">
+ <label>Choose photo<input type="file" name="picture" accept="image/jpeg,image/png,image/webp,image/avif"></label>
+ <div class="button-row">${['Up','Down','Clear photo','Remove toy'].map(x=>`<button type="button" class="button small outline" data-move="${x}">${x}</button>`).join('')}</div></fieldset>`
+}
+function previewEditor(){
+ const p=state.preview
+ if(!p)return '<p>Could not load the preview. Refresh to retry.</p>'
+ return `<h1>Batch preview</h1><form class="admin-panel" id="preview-form">
+ <label><input name="visible" type="checkbox" ${p.visible?'checked':''}> Show on homepage</label>
+ <label>Batch & arrival month<input name="label" required value="${esc(p.label)}"></label>
+ <label>Heading<input name="heading" required value="${esc(p.heading)}"></label>
+ <label>Description<textarea name="intro">${esc(p.intro)}</textarea></label>
+ <p>Photos are public once uploaded. Hidden cards stay off the storefront.</p>
+ <div id="preview-rows">${p.items.map(previewRow).join('')}</div>
+ <button class="button outline" type="button" data-move="Add">Add toy</button>
+ <h2>Customer preview</h2><div id="sample"></div>
+ <button class="button" type="submit">Save preview</button><p role="status"></p></form>`
+}
+function samplePreview(){
+ const form=document.querySelector('#preview-form')
+ if(!form)return
+ const out=form.querySelector('#sample'), f=form.elements
+ out.textContent=''
+ if(!f.visible.checked){out.textContent='Section hidden';return}
+ for(const k of ['label','heading','intro']){
+  const line=document.createElement(k==='heading'?'h3':'p')
+  line.textContent=f[k].value
+  out.append(line)
+ }
+ for(const row of form.querySelectorAll('fieldset')){
+  const e=row.elements
+  if(!e.show.checked)continue
+  const tile=document.createElement('article')
+  tile.append(row.querySelector('img').cloneNode(),e.toy.value,' · I’m interested →')
+  out.append(tile)
+ }
+}
+document.addEventListener('input',event=>{
+ if(!event.target.closest('#preview-form'))return
+ if(event.target.name==='picture'){
+  const img=event.target.closest('fieldset').querySelector('img')
+  if(img.src.startsWith('blob:'))URL.revokeObjectURL(img.src)
+  img.src=event.target.files.length?URL.createObjectURL(event.target.files[0]):event.target.closest('fieldset').elements.photo.value
+  img.hidden=!img.getAttribute('src')
+ }
+ samplePreview()
+})
+document.addEventListener('click',event=>{
+ const move=event.target.dataset.move
+ if(!move)return
+ const row=event.target.closest('fieldset')
+ if(move==='Add')document.querySelector('#preview-rows').insertAdjacentHTML('beforeend',previewRow({name:'',visible:true}))
+ if(move==='Up')row.previousElementSibling?.before(row)
+ if(move==='Down')row.nextElementSibling?.after(row)
+ if(move==='Remove toy'&&confirm('Remove this card when you save?'))row.remove()
+ if(move==='Clear photo'){
+  row.elements.picture.value=''
+  row.elements.photo.value=''
+  row.querySelector('img').hidden=true
+ }
+ samplePreview()
+})
+async function savePreview(form){
+ const status=form.querySelector('[role=status]'), submit=form.querySelector('[type=submit]')
+ if(submit.disabled)return
+ submit.disabled=true
+ status.textContent='Saving…'
+ try{
+  const f=form.elements,items=[]
+  for(const row of form.querySelectorAll('fieldset')){
+   const e=row.elements,file=e.picture.files[0]
+   items.push({name:e.toy.value.trim(),visible:e.show.checked,photo:file?await api.uploadPhoto(file):e.photo.value})
+  }
+  const content={visible:f.visible.checked,label:f.label.value,heading:f.heading.value,intro:f.intro.value,items}
+  await api.savePreview(content)
+  state.preview=content
+  form.querySelectorAll('fieldset').forEach((r,i)=>{r.elements.photo.value=items[i].photo;r.elements.picture.value=''})
+  status.textContent='Preview saved.'
+ }catch(err){status.textContent=err.message}finally{submit.disabled=false}
+}
 route()

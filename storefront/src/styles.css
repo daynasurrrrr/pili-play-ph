@@ -623,3 +623,34 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--teal); ou
 @media (min-width: 1024px) {
   .grid { grid-template-columns: repeat(4, minmax(0, 16rem)); }
 }
+.showcase{display:flex;align-items:center;justify-content:center;padding:1.5rem 0;min-height:14rem}
+.showcase a{width:48%;max-width:17rem;padding:.65rem;background:white;box-shadow:0 6px 20px #001b4420;border-radius:1rem;text-decoration:none;color:inherit;text-align:center;transform:rotate(-5deg)}
+.showcase a+a{transform:rotate(6deg) translateY(5%);margin-left:-3%}
+.showcase a:is(:hover,:focus-visible){z-index:1;transform:rotate(0) scale(1.04)}
+.showcase img{border-radius:.75rem;width:100%;aspect-ratio:1;object-fit:contain}
+.showcase>img{max-width:27rem;aspect-ratio:4/3;object-fit:cover}
+.showcase strong{display:block;margin:.6rem auto .2rem;font-size:clamp(.85rem,1.2vw,1rem)}
+.sheet .blurb,.peek p{white-space:pre-wrap;overflow-wrap:anywhere}
+.sheet video{width:100%;max-height:45vh;border-radius:1rem}
+.slides{cursor:zoom-in}
+.enlarge{align-self:center;margin:.3rem auto}
+dialog.zoom{position:fixed;inset:0;margin:auto;padding:0;border:none;max-width:98vw;max-height:96dvh;overflow:auto;background:white}
+.zoom::backdrop{background:#061429dc}
+.zoom img{width:max(95vw,850px);max-width:none;cursor:zoom-out}
+.zoom .button{position:sticky;top:0;left:0;z-index:1}
+.picks{grid-template-columns:repeat(2,minmax(0,1fr))}
+.picks a{padding:.75rem;align-content:start;overflow-wrap:anywhere}
+.picks img{width:100%;aspect-ratio:1;object-fit:contain;border-radius:.8rem}
+@media(min-width:900px){
+ .hero,.shop{padding-bottom:2rem}
+ .extra{margin:1.75rem auto;padding:1.5rem 2rem}
+ .extra details{padding:.6rem 0}
+ .extra aside{margin-top:1.5rem}
+ .extra h2{font-size:2.1rem}
+ .story div{padding:2.25rem 0}
+ .story img{margin:0;max-height:22rem}
+ .how{padding-block:2.5rem 4rem}
+ .picks{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #faq{display:grid;grid-template-columns:1fr 1fr;gap:.15rem 2rem;align-items:start}
+ #faq>h2,#faq>aside{grid-column:1/-1}
+}
