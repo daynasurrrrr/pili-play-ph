@@ -1,9 +1,9 @@
-import { Pic } from './bits'
+import storyPhoto from './meet-pili-play.webp'
 
 export function Story() {
   return (
     <section className="story">
-      <Pic photo={{ src: 'group', alt: 'The first batch: puzzles, wooden toys, building blocks and markers laid out together' }} sizes="(min-width: 900px) 620px, 100vw" />
+      <img src={storyPhoto} width={2048} height={1366} loading="lazy" decoding="async" alt="Pili Play PH toys including wooden puzzles, building blocks, a xylophone and acrylic markers" />
       <div>
         <h2>Meet Pili Play PH! 🧩</h2>
         <p>In Filipino, <em>pili</em> means “choose.” We pick toys that leave room for children to decide what happens next. Today’s blocks might become a little house. Tomorrow, a fruit stand.</p>
