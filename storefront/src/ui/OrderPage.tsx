@@ -3,7 +3,8 @@ import shop from '../config/shop.json'
 import { useBasket } from '../lib/basket'
 import { recordOrder, siteKey } from '../lib/catalog'
 import { Challenge } from './Challenge'
-import { orderMessage } from '../lib/message'
+import { OrderSlip } from './OrderSlip'
+import { orderRows, orderMessage } from '../lib/message'
 import { createOrder, saveOrder } from '../lib/orders'
 import { useLatestOrder } from '../lib/latest'
 import { afterPress } from '../lib/press'
@@ -89,7 +90,7 @@ export function OrderPage() {
   }
 
   const review=useRef<HTMLDialogElement>(null)
-  const [summary,setSummary]=useState('')
+  const [summary,setSummary]=useState<ReturnType<typeof orderRows>>([])
   const reviewed=useRef('')
   const busy=useRef(false)
   const send = async (confirmed=false) => {
@@ -114,7 +115,7 @@ export function OrderPage() {
     const fingerprint=JSON.stringify({draft,lines,requestedTime,replaces})
     if(!confirmed || fingerprint!==reviewed.current){
       reviewed.current=fingerprint
-      setSummary(orderMessage(order).split('\n').slice(1).join('\n').trim()+'\nPreferred time: '+requestedTime)
+      setSummary([...orderRows(order).slice(1), ['Preferred time', requestedTime]])
       review.current?.showModal()
       if(review.current) review.current.scrollTop=0
       return
@@ -269,7 +270,7 @@ export function OrderPage() {
       <dialog ref={review} className="review-request" aria-labelledby="review-title">
         <h2 id="review-title">Review your order</h2>
         <p>Nothing has been sent yet. Check your items and details.</p>
-        <pre className="slip">{summary}</pre>
+        <OrderSlip rows={summary} />
         <div className="review-actions">
           <button type="button" className="button quiet" onClick={()=>review.current?.close()}>Back to edit</button>
           <button type="button" className="button" disabled={sending} onClick={()=>void send(true)}>{siteKey?'Submit order request':'Prepare for Messenger'}</button>

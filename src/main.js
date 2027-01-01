@@ -462,11 +462,11 @@ function orderDetail(order) {
     'Customer Name: ' + order.customer_name.replace(/[\r\n]+/g,' '),
     'Order Date: ' + phDateTime(order.created_at),
     'Quantity: ' + order.lines.reduce((n,l)=>n+Number(l.quantity),0),
-    'Item/s: ' + order.lines.map(line => {
+    'Item/s: '.trimEnd(), ...order.lines.map(line => {
       const variant = String(line.variant_name || '').trim()
       const option = variant && variant.toLowerCase() !== 'standard' ? ' · ' + variant : ''
       return (line.quantity + ' × ' + line.product_name + option).replace(/[\r\n]+/g, ' ')
-    }).join('\n'),
+    }),
     '',
     'Subtotal: ' + peso(order.subtotal),
     ...(order.discount > 0 ? ['Discount: −' + peso(order.discount)] : []),

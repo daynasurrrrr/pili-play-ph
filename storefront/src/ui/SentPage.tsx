@@ -1,8 +1,9 @@
+import { OrderSlip } from './OrderSlip'
 import { useEffect, useState } from 'react'
 import shop from '../config/shop.json'
 import { useBasket } from '../lib/basket'
 import {track} from '../lib/catalog'
-import { emailLink, messengerLink, orderMessage } from '../lib/message'
+import { emailLink, messengerLink, orderRows, orderMessage } from '../lib/message'
 import { getOrder } from '../lib/orders'
 import { go } from '../lib/router'
 import { clock } from '../lib/rules'
@@ -60,7 +61,7 @@ export function SentPage({ id }: { id: string }) {
         )}
         <p>{order.recorded?<a className="link" href={messengerLink(`Hi Pili Play PH! I’d like to update order ${order.id}. Here’s what I need to change: `)} target="_blank" rel="noreferrer">Request changes in Messenger</a>:<button type="button" className="link" onClick={change}>Change this order</button>}</p>
       </div>
-      <pre className="slip" aria-label="Your order">{text}</pre>
+      <OrderSlip rows={orderRows(order)} />
     </main>
   )
 }
