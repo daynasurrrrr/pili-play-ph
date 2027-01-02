@@ -16,7 +16,13 @@ function session() {
       && Number.isFinite(value.lastActivity) ? value : null
   } catch { return null }
 }
+let pending = null
+function forgetStep() {
+  if (pending) clearTimeout(pending.timer)
+  pending = null
+}
 function clearSession(notify = true) {
+  forgetStep()
   generation++
   sessionStorage.removeItem(SESSION_KEY)
   if (notify && typeof window !== 'undefined') window.dispatchEvent(new Event('pili:session-ended'))
@@ -101,26 +107,60 @@ export const api = {
   },
   async verifyAdmin() {
     const allowed = await request('/rest/v1/rpc/is_shop_admin', { method: 'POST', body: {} })
-    if (allowed !== true) { await this.signOut(); throw new Error('This account is not authorized as shop administrator.') }
+    if (allowed !== true) { await this.signOut(); throw new Error('Please sign in again with your authenticator.') }
     return true
   },
   async signIn(email, password) {
     clearSession(false)
     const epoch = generation
     const data = await rawRequest('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password } })
-    if (epoch !== generation) throw new Error('Sign-in cancelled.')
+    const token = data.access_token
     try {
-      const allowed = await rawRequest('/rest/v1/rpc/is_shop_admin', { method: 'POST', body: {}, token: data.access_token })
-      if (epoch !== generation || allowed !== true) throw new Error('This account is not authorized as shop administrator.')
+      const user = await rawRequest('/auth/v1/user', {token})
+      if (epoch !== generation) throw new Error('Sign-in cancelled.')
+      const factors = user.factors || []
+      const ids = factors.filter(f => f.factor_type === 'totp' && f.status === 'verified').map(f => f.id)
+      let setup = null
+      if (!ids.length) {
+        if (factors.some(f => f.status === 'verified')) throw new Error('Contact your Supabase owner to check your authentication methods.')
+        const factor = await rawRequest('/auth/v1/factors', {method:'POST',token,body:{
+          factor_type:'totp',issuer:'Pili Play PH',friendly_name:'Pili Play Admin '+crypto.randomUUID().slice(0,8)
+        }})
+        ids.push(factor.id)
+        setup = factor.totp
+        if (!setup?.secret || !setup.qr_code) throw new Error('Setup unavailable. Please sign in again.')
+      }
+      if (epoch !== generation) throw new Error('Sign-in cancelled.')
+      pending = {token,ids,setup,epoch}
+      pending.timer = setTimeout(() => { if (pending?.epoch === epoch) void api.signOut() }, 300000)
+    } catch (error) {
+      void rawRequest('/auth/v1/logout?scope=local', { method: 'POST', token }).catch(() => {})
+      throw error
+    }
+  },
+  mfaStep() {
+    return pending && {setup:pending.setup, count:pending.ids.length}
+  },
+  async verifyCode(code, index = 0) {
+    const attempt = pending
+    if (!attempt || !attempt.ids[index] || !/^\d{6}$/.test(code)) throw new Error('Enter the six-digit authenticator code.')
+    const path = '/auth/v1/factors/' + encodeURIComponent(attempt.ids[index])
+    const post = (url,body,token=attempt.token) => rawRequest(url,{method:'POST',token,body})
+    const challenge = await post(path+'/challenge',{})
+    if (pending !== attempt) throw new Error('Sign in again.')
+    const data = await post(path+'/verify',{challenge_id:challenge.id,code})
+    if (pending === attempt) forgetStep()
+    try {
+      const allowed = await post('/rest/v1/rpc/is_shop_admin',{},data.access_token)
+      if (attempt.epoch !== generation || allowed !== true) throw new Error('Owner verification failed. Sign in again.')
       storeSession(data)
     } catch (error) {
-      if (epoch === generation) clearSession()
-      void rawRequest('/auth/v1/logout?scope=local', { method: 'POST', token: data.access_token }).catch(() => {})
+      void post('/auth/v1/logout?scope=local',{},data.access_token).catch(()=>{})
       throw error
     }
   },
   async signOut() {
-    const active = session()
+    const active = pending ? {access_token:pending.token} : session()
     clearSession()
     if (active?.access_token && isConfigured()) await rawRequest('/auth/v1/logout?scope=local', { method: 'POST', token: active.access_token }).catch(() => {})
   },

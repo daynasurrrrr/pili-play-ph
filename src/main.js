@@ -255,7 +255,27 @@ function adminShell(content) {
 }
 
 function loginPage() {
-  return `<main class="login-screen"><a class="back-link" href="#/">← Customer shop</a><form class="login-card" id="login-form"><span class="brand-mark">P</span><p class="eyebrow">Private owner access</p><h1>Welcome back.</h1><p>Sign in with the admin account created in Supabase.</p><label>Email<input type="email" name="email" autocomplete="username" required></label><label>Password<input type="password" name="password" autocomplete="current-password" required></label>${state.error ? `<p class="error">${esc(state.error)}</p>` : ''}<button class="button full">Sign in</button><p class="fine-print">Access is protected by Supabase authentication and database policies. No admin password is stored in this website.</p></form></main>`
+  const step = api.mfaStep()
+  if (step) {
+    const setup = step.setup
+    const qr = setup && (setup.qr_code.startsWith('data:image/svg+xml') ? setup.qr_code : 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(setup.qr_code))
+    return `<main class="login-screen"><form class="login-card" id="mfa-form">
+      <p class="eyebrow">Pili Play PH · Step 2 of 2</p>
+      <h1>${setup ? 'Set up your authenticator' : 'Verify your login'}</h1>
+      ${setup ? `<p>In Google Authenticator, tap + and scan this QR code. Keep your existing Supabase entry. This adds a separate Pili Play PH code.</p>
+        <img src="${esc(qr)}" width="208" height="208" style="margin:auto;background:white;padding:8px" alt="Private QR code for Pili Play PH admin setup">
+        <details><summary>Using the same phone?</summary><p>Choose Enter a setup key, name it Pili Play PH Admin and select Time based. Keep this key private.</p><code style="overflow-wrap:anywhere;user-select:all">${esc(setup.secret)}</code></details>`
+        : '<p>Open your authenticator and use the current Pili Play PH code.</p>'}
+      ${step.count>1 ? `<label>Authenticator<select name="factor">${Array.from({length:step.count},(_,i)=>`<option value="${i}">Authenticator ${i+1}</option>`).join('')}</select></label>` : ''}
+      <label>Six-digit code<input type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" name="code" maxlength="6" required></label>
+      <p class="error" role="alert">${esc(state.error)}</p>
+      <button type="submit" class="button full">Verify &amp; continue</button>
+      <button type="button" class="button outline" data-action="logout">Back to sign in</button>
+      <p>Finish within five minutes. Never share your code or QR image.</p>
+      <details><summary>Lost your phone?</summary><p>Use your secured Supabase dashboard to manage factors under Authentication → Users for your shop account. After removing the lost factor, sign in here again to pair your replacement device. Supabase dashboard recovery codes are separate.</p></details>
+    </form></main>`
+  }
+  return `<main class="login-screen"><a class="back-link" href="#/">← Customer shop</a><form class="login-card" id="login-form"><span class="brand-mark">P</span><p class="eyebrow">Private owner access</p><h1>Welcome back.</h1><p>Step 1 of 2 · Enter your email and password. Your authenticator comes next.</p><label>Email<input type="email" name="email" autocomplete="username" required></label><label>Password<input type="password" name="password" autocomplete="current-password" required></label>${state.error ? `<p class="error">${esc(state.error)}</p>` : ''}<button class="button full">Sign in</button><p class="fine-print">Access is protected by Supabase authentication and database policies. No admin password is stored in this website.</p></form></main>`
 }
 
 let adminLoad = 0
@@ -781,12 +801,32 @@ document.addEventListener('submit', async (event) => {
   const form = event.target
   const data = new FormData(form)
   if(form.id==='preview-form')return savePreview(form)
+  if (form.id === 'mfa-form') {
+    const button = form.querySelector('[type=submit]')
+    if (button.disabled) return
+    button.disabled = true
+    state.error = ''
+    try {
+      await api.verifyCode(data.get('code'), Number(data.get('factor') || 0))
+      form.reset()
+      form.replaceChildren()
+      await loadAdmin()
+    } catch (error) {
+      if (!form.isConnected) return
+      state.error = error.status === 429 ? 'Too many attempts. Wait a few minutes before trying again.' :
+        api.mfaStep() ? 'Verification failed. Try the next code or sign in again.' : 'Please sign in again to verify your account.'
+      render()
+    }
+    return
+  }
   if (form.id === 'login-form') {
     const button = form.querySelector('button[type="submit"],button:not([type])')
     button.disabled = true
     try {
       await api.signIn(data.get('email'), data.get('password'))
-      await loadAdmin()
+      state.error = ''
+      render()
+      document.querySelector('#mfa-form input')?.focus({preventScroll:true})
     } catch (error) { state.error = error.message; render() }
   } else if (form.id === 'order-form') {
     if (state.loading) return
