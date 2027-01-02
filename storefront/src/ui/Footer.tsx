@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import shop from '../config/shop.json'
-import { filters, openFilter } from '../lib/filter'
 import { clock, shopNow } from '../lib/rules'
 import { useSeen } from '../lib/seen'
 import { Icon, type IconName } from './icons'
@@ -27,10 +26,6 @@ export function Footer() {
             <a {...out(shop.instagramUrl)}><Icon name="instagram" />Instagram</a>
           </p>
         </div>
-        <nav aria-label="Toys">
-          <h2>Toys</h2>
-          <ul>{filters.map((f) => <li key={f.id}><a href="#shop" onClick={() => openFilter(f.id)}>{f.id === 'all' ? 'All toys' : f.name}</a></li>)}</ul>
-        </nav>
         <nav aria-label="Help">
           <h2>Help</h2>
           <ul>

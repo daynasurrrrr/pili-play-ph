@@ -326,7 +326,7 @@ details[open] dl { animation: land 0.3s var(--out); }
 /* Footer */
 footer { padding: clamp(3.5rem, 5vw, 4.5rem) var(--edge) 1.75rem; background: var(--navy); color: var(--cream); }
 footer :focus-visible { outline-color: var(--yellow); }
-.footer-top { display: grid; grid-template-columns: minmax(0, 1.5fr) auto auto minmax(0, 1.25fr); gap: 2.5rem clamp(2rem, 6vw, 6.5rem); }
+.footer-top { display: grid; grid-template-columns: minmax(0, 1.5fr) auto minmax(0, 1.25fr); gap: 2.5rem clamp(2rem, 6vw, 6.5rem); }
 .footer-logo { display: inline-flex; align-items: center; gap: 0.8rem; }
 /* The wordmark picture is navy, so here it is a stencil for cream */
 .footer-logo .wordmark { width: 150px; aspect-ratio: 892 / 289; background: var(--cream); -webkit-mask: url(/wordmark.webp) center / contain no-repeat; mask: url(/wordmark.webp) center / contain no-repeat; }
@@ -507,7 +507,7 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--teal); ou
 .slip { padding: 1.5rem 1.6rem; border-radius: 20px; background: var(--paper); font: 500 1rem/1.6 var(--text); white-space: pre-wrap; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 1023px) {
-  .footer-top { grid-template-columns: auto auto minmax(0, 1fr); }
+  .footer-top { grid-template-columns: auto minmax(0, 1fr); }
   .footer-top > :first-child { grid-column: 1 / -1; }
   .variant-grid:not(.few) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
@@ -526,8 +526,7 @@ input:focus-visible, textarea:focus-visible { outline: 3px solid var(--teal); ou
   .blocks { justify-self: center; max-width: 560px; }
   .block text { font-size: 20px; }
   .block .cost { font-size: 26px; }
-  .footer-top { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .footer-top > :last-child { grid-column: 1 / -1; }
+  .footer-top { grid-template-columns: minmax(0, 1fr); }
   footer nav a { white-space: normal; }
   .xylo { grid-template-columns: minmax(0, 1fr); }
   .story, .order, .how ol, details dl { grid-template-columns: minmax(0, 1fr); }
