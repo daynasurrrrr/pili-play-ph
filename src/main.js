@@ -435,8 +435,8 @@ function productForm(product = null) {
       <label>Minimum age (months)<input name="min_age_months" type="number" min="0" value="${esc(product?.min_age_months ?? '')}" placeholder="Leave blank if unverified"></label>
       <label>Age label<input name="age_label" value="${esc(product?.age_label || '')}" placeholder="e.g. 3+"></label><label>Product status<select name="status"><option value="hidden" ${product?.status === 'hidden' || !product ? 'selected' : ''}>Hidden</option><option value="in_stock" ${product?.status === 'in_stock' ? 'selected' : ''}>In stock</option><option value="coming_soon" ${product?.status === 'coming_soon' ? 'selected' : ''}>Coming soon</option><option value="archived" ${product?.status === 'archived' ? 'selected' : ''}>Archived</option></select></label></div>
       <p>Use the manufacturer’s age and warnings. Leave unverified fields blank.</p>
-      <label>Extra photos · up to 10 MB each<input type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif" name="gallery_files"></label>
-      <label>One demo video · up to 50 MB, replaces existing video<input type="file" accept="video/mp4,video/webm" name="video_file"></label>
+      <label>Shared extra photos · up to 10 MB each<input type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif" name="gallery_files"></label>
+      <label>Shared demo video · up to 50 MB, replaces existing video<input type="file" accept="video/mp4,video/webm" name="video_file"></label>
       ${[['contents' ,'In the box · one item per line'],['skills','Skills to practice · one per line'],['materials','Material and quantity'],['gallery','Extra photo URLs · HTTPS, one per line, delete a line to remove'],['demo','Demo video URL · HTTPS']].map(([k,label])=>`<label>${label}<textarea name="${k}" rows="2">${esc(product?.[k]||'')}</textarea></label>`).join('')}
       <label><input type="checkbox" name="featured" style="width:auto" ${product?.featured?'checked':''}> Feature the product photo beside Pili na! (up to two in-stock products)</label>
       <label>Highlight<select name="badge"><option value="">None</option>${['New Arrival','Back in Stock','Best Seller'].map(b=>`<option ${product?.badge===b?'selected':''}>${b}</option>`).join('')}</select></label>
@@ -455,7 +455,13 @@ function variantEditor(variant, inventory, index) {
     <div class="form-grid"><label>Option name<input required name="variant_name" value="${esc(variant.name || '')}" placeholder="Blue / 80 pieces"></label><label>Option SKU<input required name="variant_code" value="${esc(variant.variant_codes?.[0]?.code || variant.variant_code || '')}" pattern="[A-Za-z0-9._\\-]+"></label>
     <label>Price (₱)<input required name="price" type="number" min="0" step="1" value="${esc(variant.price ?? '')}"></label><label>Unit cost (₱)<input required name="purchase_cost" type="number" min="0" step="1" value="${esc(inventory.purchase_cost ?? 0)}"></label>
     <label>Sellable stock (including reserved)<input required name="stock_on_hand" type="number" min="${esc(inventory.reserved || 0)}" step="1" value="${esc(inventory.stock_on_hand ?? 0)}" ></label><label>Option detail<input name="detail" value="${esc(variant.detail || '')}"></label>
-    <label class="photo-upload">Product photo<input type="file" name="photo_file" accept="image/*"><input type="hidden" name="photo_url" value="${esc(variant.photo_url || '')}"><span data-photo-status>${variant.photo_url ? 'Photo uploaded' : 'Choose a photo to upload when saving.'}</span></label>
+    <label class="photo-upload">Cover photo<input type="file" name="photo_file" accept="image/*"><input type="hidden" name="photo_url" value="${esc(variant.photo_url || '')}"><span data-photo-status>${variant.photo_url ? 'Photo uploaded' : 'Choose a photo to upload when saving.'}</span></label>
+    <label class="photo-upload">Extra photos for this option<input type="file" multiple name="option_photos" accept="image/jpeg,image/png,image/webp,image/avif"><span>Select multiple images together · 10 MB each</span></label>
+    <div style="grid-column:1/-1;display:flex;flex-wrap:wrap;gap:12px">
+      ${[variant.photo_url,...(variant.gallery||'').split('\n')].map((url,i)=>url ? `<div><img width="88" height="88" style="object-fit:cover;border-radius:10px" src="${esc(url)}" alt="Option photo ${i+1}">${i===0?'Cover':`<label style="display:block"><input type="checkbox" name="remove_extra" value="${esc(url)}"> Remove</label>`}</div>`:'').join('')}
+    </div>
+    <label class="photo-upload">Video for this option<input type="file" name="option_video" accept="video/mp4,video/webm"><span>One MP4 or WebM · 50 MB max. Replaces this option’s video.</span></label>
+    ${variant.demo?`<div><video controls playsinline preload="none" style="max-width:100%;max-height:150px" src="${esc(variant.demo)}"></video><label><input type="checkbox" name="remove_video"> Remove video</label></div>`:''}
     <button type="button" class="text-button danger-text" data-action="remove-variant">Remove option</button></div></fieldset>`
 }
 
@@ -890,6 +896,10 @@ document.addEventListener('submit', async (event) => {
         original: row.querySelector('[name=stock_on_hand]').defaultValue,
         stock_on_hand: row.querySelector('[name="stock_on_hand"]').value,
         photo_url: row.querySelector('[name="photo_url"]').value,
+        extra: [...row.querySelectorAll('[name=remove_extra]:not(:checked)')].map(input=>input.value),
+        files: [...row.querySelector('[name=option_photos]').files],
+        clip: row.querySelector('[name=option_video]').files[0],
+        demo: row.querySelector('[name=remove_video]')?.checked ? '' : row.querySelector('video')?.getAttribute('src') || '',
         photo_file: row.querySelector('[name="photo_file"]').files[0],
         sort_order: index,
       }))
@@ -903,6 +913,13 @@ document.addEventListener('submit', async (event) => {
       if (product.status === 'coming_soon' && !confirm('Publish this as an inquiry-only preview? Customers will not be able to add it to the basket.')) return
       for (const variant of variants) {
         if (variant.photo_file) variant.photo_url = await api.uploadPhoto(variant.photo_file)
+        for (const file of variant.files) variant.extra.push(await api.uploadPhoto(file))
+        if (!variant.photo_url && variant.extra.length) variant.photo_url = variant.extra.shift()
+        variant.gallery = variant.extra.join('\n')
+        if (variant.clip) variant.demo = await api.uploadPhoto(variant.clip,true)
+        delete variant.files
+        delete variant.extra
+        delete variant.clip
         delete variant.photo_file
       }
       const gallery=product.gallery.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)

@@ -10,6 +10,7 @@ export interface Cut { src: string; at: Partial<Record<'left' | 'right' | 'top' 
 export interface TileArt { bg: 'red' | 'yellow' | 'teal' | 'navy'; cuts: Cut[]; photo?: string; alt: string }
 
 export interface Variant {
+  photos?: Photo[]; demo?: string
   stock?:string; code?:string; limit?:number
   id: string
   name: string

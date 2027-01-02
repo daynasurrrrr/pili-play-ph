@@ -175,7 +175,7 @@ export const api = {
     if (!rows.length) return []
     const ids = rows.map((item) => item.id).join(',')
     const [variants, stocks] = await Promise.all([
-      request(`/rest/v1/product_variants?${query({ select: 'id,product_id,name,detail,price,photo_url,sort_order,active', product_id: `in.(${ids})`, active: 'eq.true', order: 'sort_order.asc' })}`, { public: true }),
+      request(`/rest/v1/product_variants?${query({ select: 'id,product_id,name,detail,price,photo_url,gallery,demo,sort_order,active', product_id: `in.(${ids})`, active: 'eq.true', order: 'sort_order.asc' })}`, { public: true }),
       request('/rest/v1/rpc/shop_options', { method: 'POST', body: {}, public: true }),
     ])
     const stockById = new Map(stocks.map((stock) => [stock.variant_id, stock]))

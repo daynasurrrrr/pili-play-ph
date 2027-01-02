@@ -5,7 +5,7 @@ import { api } from '../../backend/api.js'
 // @ts-expect-error Public browser configuration, never a service role key.
 import { config } from '../../backend/config.js'
 
-type LiveVariant = { remaining?:number; held?:boolean; code?:string; option_code?:string; id: string; name: string; detail?: string; price: number; photo_url?: string; in_stock: boolean }
+type LiveVariant = { gallery?:string; demo?:string; remaining?:number; held?:boolean; code?:string; option_code?:string; id: string; name: string; detail?: string; price: number; photo_url?: string; in_stock: boolean }
 type LiveProduct = { featured?:boolean; contents?:string; skills?:string; materials?:string; gallery?:string; demo?:string; badge?:string; id: string; name: string; category: string; description?: string; min_age_months?: number | null; age_label?: string; warnings?: string; status: string; variants: LiveVariant[] }
 const list=(s?:string)=>s?.split('\n').map(x=>x.trim()).filter(Boolean)??[]
 export function track(id:string,action:string){
@@ -25,14 +25,17 @@ export function adaptCatalog(rows: LiveProduct[]): Product[] {
     const variants: Variant[] = row.variants.map(v => {
       const old = original?.variants?.find(x => tidy(x.name) === tidy(v.name))
       const art = (v.photo_url ? fallbackArt(v.photo_url, v.name, original?.tile.bg) : old?.tile ?? original?.tile ?? fallbackArt(undefined, v.name))
-      return {stock:row.status==='coming_soon'?'Coming Soon':buyable(v)?v.remaining?`Only ${v.remaining} left!`:'In Stock':v.held?'Temporarily Reserved':'Sold Out',limit:v.remaining,code:v.option_code,id:v.id, name:v.name, detail:v.detail, price:buyable(v) ? v.price : null, tile:art, pick:v.photo_url ?? old?.pick ?? ''}
+      return {
+        photos:list(v.gallery).filter(src=>src.startsWith('https://')).map(src=>({src,alt:row.name+' · '+v.name})),
+        demo:v.demo?.startsWith('https://')?v.demo:undefined,
+        stock:row.status==='coming_soon'?'Coming Soon':buyable(v)?v.remaining?`Only ${v.remaining} left!`:'In Stock':v.held?'Temporarily Reserved':'Sold Out',limit:v.remaining,code:v.option_code,id:v.id, name:v.name, detail:v.detail, price:buyable(v) ? v.price : null, tile:art, pick:v.photo_url ?? old?.pick ?? ''}
     })
     // Always map real variant UUIDs; keep single-option Kit cards visually unchanged.
     const single = variants.length === 1
     const categoryName = tidy(row.category)
     const category = categoryName.includes('puzzle') ? 'puzzles' : categoryName.includes('pretend') ? 'pretend' : /art|building|making/.test(categoryName) ? 'making' : original?.category ?? 'learning'
-    const gallery=list(row.gallery).filter(x=>x.startsWith('https://')).map(src=>({src,alt:row.name}))
-    return {featured:row.featured,dbId:row.id,group:categoryName==='blocks'||(categoryName==='puzzles'&&tidy(row.name)==='diy building blocks')?'Building & Construction':categoryName==='arts'?'Arts & Crafts':categoryName==='puzzles'?'Puzzles & Brain Games':row.category,code:(single?row.variants[0]?.option_code:undefined)||row.variants[0]?.code,skills:list(row.skills),materials:row.materials,demo:row.demo?.startsWith('https://')?row.demo:undefined,badge:row.badge,limit:single?variants[0]?.limit:undefined,id:original?.id ?? row.id, dbVariantId:single ? variants[0]?.id : undefined, name:row.name, price:cheapest, category,
+    const gallery=[...(single?variants[0]?.photos??[]:[]), ...list(row.gallery).filter(x=>x.startsWith('https://')).map(src=>({src,alt:row.name}))]
+    return {featured:row.featured,dbId:row.id,group:categoryName==='blocks'||(categoryName==='puzzles'&&tidy(row.name)==='diy building blocks')?'Building & Construction':categoryName==='arts'?'Arts & Crafts':categoryName==='puzzles'?'Puzzles & Brain Games':row.category,code:(single?row.variants[0]?.option_code:undefined)||row.variants[0]?.code,skills:list(row.skills),materials:row.materials,demo:(single && variants[0]?.demo) || (row.demo?.startsWith('https://')?row.demo:undefined),badge:row.badge,limit:single?variants[0]?.limit:undefined,id:original?.id ?? row.id, dbVariantId:single ? variants[0]?.id : undefined, name:row.name, price:cheapest, category,
       blurb:row.description ?? '', includes:list(row.contents), preview:row.status === 'coming_soon', minMonths:row.min_age_months ?? undefined,
       age:row.min_age_months == null ? undefined : row.age_label?.trim() || (row.min_age_months < 12 || row.min_age_months % 12 ? row.min_age_months+' months+' : (row.min_age_months/12)+' years+'), safety:row.warnings || undefined,
       facts:row.status === 'coming_soon' ? 'Coming soon · Expected January 2027' : cheapest === null ? variants.some(v=>v.stock==='Temporarily Reserved')?'Temporarily Reserved':'Sold Out' : variants.length===1?variants[0]!.stock!:'In Stock',
