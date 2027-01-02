@@ -31,6 +31,31 @@ function setup() {
   return map
 }
 
+async function completeLogin(email, password) {
+  const backend = globalThis.fetch
+  let verifiedSession
+  globalThis.fetch = async (url, opts) => {
+    if (url.includes('grant_type=password')) {
+      verifiedSession = await (await backend(url, opts)).json()
+      return response({ access_token: 'password-only' })
+    }
+    if (url.endsWith('/user')) return response({ factors: [{ id: 'test', factor_type: 'totp', status: 'verified' }] })
+    if (url.endsWith('/test/challenge')) return response({ id: 'challenge' })
+    if (url.endsWith('/test/verify')) {
+      assert.deepEqual(JSON.parse(opts.body), { challenge_id: 'challenge', code: '123456' })
+      return response(verifiedSession)
+    }
+    return backend(url, opts)
+  }
+  try {
+    await api.signIn(email, password)
+    assert.equal(api.currentSession(), null)
+    await api.verifyCode('123456')
+  } finally {
+    globalThis.fetch = backend
+  }
+}
+
 test('non-owner login fails closed and public catalog sends no user token', async () => {
   setup()
   let anonymous = false
@@ -44,7 +69,7 @@ test('non-owner login fails closed and public catalog sends no user token', asyn
     if (url.includes('/products?')) { anonymous = true; assert.equal(opts.headers.Authorization, undefined); return response([]) }
     throw Error('Unexpected request')
   }
-  await assert.rejects(api.signIn('user@example.invalid', 'password'), /not authorized/)
+  await assert.rejects(completeLogin('user@example.invalid', 'password'), /Owner verification failed/)
   assert.equal(api.currentSession(), null)
   await api.products()
   assert.equal(anonymous, true)
@@ -53,7 +78,7 @@ test('non-owner login fails closed and public catalog sends no user token', asyn
 test('failed admin RPC does not retain unverified tokens', async () => {
   setup()
   globalThis.fetch = async url => url.includes('grant_type=password') ? response(session()) : response({ message: 'unavailable' }, 503)
-  await assert.rejects(api.signIn('owner@example.invalid', 'password'), /unavailable/)
+  await assert.rejects(completeLogin('owner@example.invalid', 'password'), /unavailable/)
   assert.equal(api.currentSession(), null)
 })
 test('parallel admin reads refresh once; guest reads never send owner token', async () => {
@@ -67,7 +92,7 @@ test('parallel admin reads refresh once; guest reads never send owner token', as
     else assert.equal(opts.headers.Authorization, 'Bearer user-jwt')
     return response([])
   }
-  await api.signIn('owner@example.invalid', 'password')
+  await completeLogin('owner@example.invalid', 'password')
   await Promise.all([api.adminOrders(), api.expenses(), api.inventoryAdjustments(), api.products()])
   assert.equal(refreshes, 1)
 })
@@ -79,7 +104,7 @@ test('mutation is not retried after authentication error; local credentials are 
     if (url.includes('is_shop_admin')) return response(true)
     mutations++; return response({ message: 'Unauthorized' }, 401)
   }
-  await api.signIn('owner@example.invalid', 'password')
+  await completeLogin('owner@example.invalid', 'password')
   await assert.rejects(api.confirmOrder(id, 0, 0))
   assert.equal(mutations, 1)
   assert.equal(api.currentSession(), null)
@@ -115,7 +140,7 @@ test('transient refresh failure preserves session for a later retry', async () =
     }
     return response([])
   }
-  await api.signIn('owner@example.invalid', 'password')
+  await completeLogin('owner@example.invalid', 'password')
   await assert.rejects(api.expenses(), /Temporary outage/)
   assert.ok(api.currentSession())
   assert.deepEqual(await api.expenses(), [])
@@ -132,7 +157,7 @@ test('logout during refresh prevents late token restoration', async () => {
     if (url.includes('logout')) return response({})
     throw Error('Unexpected request')
   }
-  await api.signIn('owner@example.invalid', 'password')
+  await completeLogin('owner@example.invalid', 'password')
   const request = api.expenses()
   await pending
   await api.signOut()
@@ -140,3 +165,4 @@ test('logout during refresh prevents late token restoration', async () => {
   await assert.rejects(request, /Session ended/)
   assert.equal(api.currentSession(), null)
 })
+
