@@ -438,7 +438,7 @@ function productForm(product = null) {
       <label>Shared extra photos · up to 10 MB each<input type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif" name="gallery_files"></label>
       <label>Shared demo video · up to 50 MB, replaces existing video<input type="file" accept="video/mp4,video/webm" name="video_file"></label>
       ${[['contents' ,'In the box · one item per line'],['skills','Skills to practice · one per line'],['materials','Material and quantity'],['gallery','Extra photo URLs · HTTPS, one per line, delete a line to remove'],['demo','Demo video URL · HTTPS']].map(([k,label])=>`<label>${label}<textarea name="${k}" rows="2">${esc(product?.[k]||'')}</textarea></label>`).join('')}
-      <label><input type="checkbox" name="featured" style="width:auto" ${product?.featured?'checked':''}> Feature the product photo beside Pili na! (up to two in-stock products)</label>
+      <label><input type="checkbox" name="featured" style="width:auto" ${product?.featured?'checked':''}> Feature the product photo beside Pili na! (1–5 in-stock products, one cover each)</label>
       <label>Highlight<select name="badge"><option value="">None</option>${['New Arrival','Back in Stock','Best Seller'].map(b=>`<option ${product?.badge===b?'selected':''}>${b}</option>`).join('')}</select></label>
       <label>Description<textarea name="description" rows="3">${esc(product?.description || '')}</textarea></label><label>Safety warnings<textarea name="warnings" rows="2">${esc(product?.warnings || '')}</textarea></label>
       <div class="variant-editor-head"><div><h3>Sellable options</h3><p>Each set or design has its own SKU, price and stock.</p></div><button type="button" class="button small outline" data-action="add-variant">+ Add option</button></div>
@@ -905,7 +905,7 @@ document.addEventListener('submit', async (event) => {
       }))
       const product = Object.fromEntries(['product_code', 'name', 'description', 'contents','skills','materials','badge','gallery','demo','category', 'batch', 'age_label', 'min_age_months', 'warnings', 'status'].map((key) => [key, data.get(key)]))
       product.featured=data.has('featured')
-      if(product.featured && state.adminProducts.filter(p=>p.featured && p.id!==id).length>=2) throw new Error('Uncheck a featured product before adding another. You can feature two.')
+      if(product.featured && state.adminProducts.filter(p=>p.featured && p.id!==id).length>=5) throw new Error('Uncheck a featured product before adding another. You can feature up to five products.')
       product.product_code = product.product_code.trim()
       product.name = product.name.trim()
       product.min_age_months = product.min_age_months === '' ? null : Number(product.min_age_months)
